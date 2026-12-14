@@ -35,6 +35,7 @@ lazynano_SOURCES = \
 		history.c \
 		lazyconfig.c \
 		lazyplugins.c \
+		lazysplit.c \
 		lazysyntax.c \
 		move.c \
 		nano.c \

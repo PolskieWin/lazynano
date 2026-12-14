@@ -592,6 +592,23 @@ void do_up(void)
 		return;
 
 #ifndef NANO_TINY
+	/* Prune phantom trailing blank lines added by free-cursor Down moves
+	 * when stepping back up on an unmodified buffer. */
+	if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
+			!openfile->mark && currmenu == MMAIN && !openfile->modified &&
+			openfile->lazy_ghost_lines > 0 &&
+			was_current != openfile->current &&
+			was_current == openfile->filebot &&
+			was_current->prev != NULL &&
+			white_string(was_current->data)) {
+		size_t drop = mbstrlen(was_current->data) + 1;
+		openfile->totsize = (openfile->totsize >= drop) ? (openfile->totsize - drop) : 0;
+		unlink_node(was_current);
+		openfile->lazy_ghost_lines--;
+		was_current = openfile->current;
+		refresh_needed = TRUE;
+	}
+
 	if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
 			!openfile->mark && currmenu == MMAIN && target_column > 0)
 		freecursor_pad_line(openfile->current, leftedge + target_column);
@@ -630,6 +647,8 @@ void do_down(void)
 			newline->data = copy_of("");
 			splice_node(openfile->filebot, newline);
 			openfile->totsize++;
+			if (!openfile->modified)
+				openfile->lazy_ghost_lines++;
 			openfile->current = newline;
 			openfile->current_x = 0;
 
@@ -739,13 +758,17 @@ void do_right(void)
 		/* Free-cursor mode: step freely into virtual space past EOL without
 		 * requiring typing first or marking the buffer modified. */
 		size_t len = strlen(openfile->current->data);
+		size_t old_chunks = ISSET(SOFTWRAP) ? extra_chunks_in(openfile->current) : 0;
 		openfile->current->data = nrealloc(openfile->current->data, len + 2);
 		openfile->current->data[len] = ' ';
 		openfile->current->data[len + 1] = '\0';
 		openfile->current_x = len + 1;
 		openfile->totsize++;
 		openfile->placewewant = xplustabs();
-		update_line(openfile->current, openfile->current_x);
+		if (ISSET(SOFTWRAP) && extra_chunks_in(openfile->current) != old_chunks)
+			refresh_needed = TRUE;
+		else
+			update_line(openfile->current, openfile->current_x);
 	} else
 #endif
 	if (openfile->current != openfile->filebot) {

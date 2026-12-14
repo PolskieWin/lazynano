@@ -80,6 +80,7 @@ void make_new_buffer(void)
 	openfile->firstcolumn = 0;
 
 	openfile->totsize = 0;
+	openfile->lazy_ghost_lines = 0;
 	openfile->modified = FALSE;
 #ifdef ENABLE_WRAPPING
 	openfile->spillage_line = NULL;
@@ -495,6 +496,8 @@ bool open_buffer(const char *filename, bool new_one)
  * then update the title bar to display the buffer's new status. */
 void set_modified(void)
 {
+	openfile->lazy_ghost_lines = 0;
+
 	if (openfile->modified)
 		return;
 
@@ -600,6 +603,9 @@ void switch_to_next_buffer(void)
 void close_buffer(void)
 {
 	openfilestruct *orphan = openfile;
+
+	if (lazy_split_active && orphan == lazy_split_other)
+		lazy_split_other = NULL;
 
 	if (orphan == startfile)
 		startfile = startfile->next;

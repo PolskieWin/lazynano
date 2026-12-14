@@ -415,6 +415,10 @@ static size_t trim_buffer_whitespace(void)
 		}
 	}
 	if (trimmed_lines > 0) {
+#ifndef NANO_TINY
+		discard_until(NULL);
+		openfile->last_saved = NULL;
+#endif
 		set_modified();
 		refresh_needed = TRUE;
 	}
@@ -518,7 +522,11 @@ static bool run_filter_plugin(const char *cmd, char *status_out, size_t status_l
 		return FALSE;
 	}
 
-	/* Replace entire buffer content cleanly. */
+	/* Replace entire buffer content cleanly (clear stale undo stack first). */
+#ifndef NANO_TINY
+	discard_until(NULL);
+	openfile->last_saved = NULL;
+#endif
 	free_lines(openfile->filetop);
 	openfile->filetop = make_new_node(NULL);
 	openfile->filetop->data = copy_of("");
@@ -665,7 +673,7 @@ static void run_plugin_by_index(size_t idx, char *status_out, size_t status_len)
 	snprintf(status_out, status_len, "%s: %s", p->name, line[0] ? line : "done");
 }
 
-/* ---- Theme discovery (12 built-ins + ~/.config/lazynano/themes/*.theme) ---- */
+/* ---- Theme discovery (12 built-ins + custom .theme files) ---- */
 typedef struct lazy_theme_item {
 	char name[64];
 	char label[96];
@@ -722,10 +730,20 @@ static bool tui_prompt_line(WINDOW *win, const char *prompt, const char *initial
 
 	curs_set(1);
 	while (TRUE) {
+		int max_prompt = cols / 2;
+		if (max_prompt < 8)
+			max_prompt = 8;
+		int plen = (int)strlen(prompt);
+		if (plen > max_prompt)
+			plen = max_prompt;
+		int avail = cols - plen - 5;
+		if (avail < 4)
+			avail = 4;
+		const char *vis = ((int)len > avail) ? (out + (len - (size_t)avail)) : out;
+
 		wattron(win, interface_color_pair[PROMPT_BAR] | A_BOLD);
 		mvwhline(win, rows - 2, 0, ' ', cols);
-		mvwprintw(win, rows - 2, 1, "%s: %.*s", prompt,
-				cols - (int)strlen(prompt) - 5, out);
+		mvwprintw(win, rows - 2, 1, "%.*s: %.*s", plen, prompt, avail, vis);
 		wattroff(win, interface_color_pair[PROMPT_BAR] | A_BOLD);
 		wrefresh(win);
 
@@ -933,16 +951,30 @@ static void draw_plugins_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 
 		if (tab == PTAB_PLUGINS) {
 			const lazy_plugin *p = &plugins[idx];
-			snprintf(linebuf, sizeof(linebuf), "[%c] %-18s [%-9s] %-4s %s",
-					p->enabled ? 'x' : ' ',
-					p->name,
-					plugin_type_str(p->type),
-					p->key[0] ? p->key : "-",
-					p->desc);
+			if (cols < 56) {
+				snprintf(linebuf, sizeof(linebuf), "[%c] %-17.17s %-6.6s %s",
+						p->enabled ? 'x' : ' ',
+						p->name,
+						p->key[0] ? p->key : plugin_type_str(p->type),
+						p->desc);
+			} else {
+				snprintf(linebuf, sizeof(linebuf), "[%c] %-18s [%-9s] %-4s %s",
+						p->enabled ? 'x' : ' ',
+						p->name,
+						plugin_type_str(p->type),
+						p->key[0] ? p->key : "-",
+						p->desc);
+			}
 		} else {
 			bool is_active = (strcasecmp(themes[idx].name, active_theme) == 0);
-			snprintf(linebuf, sizeof(linebuf), "%c %-56s %s",
+			int lw = cols - 15;
+			if (lw < 12)
+				lw = 12;
+			if (lw > 56)
+				lw = 56;
+			snprintf(linebuf, sizeof(linebuf), "%c %-*.*s %s",
 					is_active ? '*' : ' ',
+					lw, lw,
 					themes[idx].label,
 					is_active ? "[ACTIVE]" : "");
 		}
@@ -1035,16 +1067,19 @@ void do_lazy_plugins(void)
 		draw_plugins_ui(pwin, tab, sel, scroll, themes, theme_count, status_msg);
 
 		wtimeout(pwin, -1);
-		int ch = wgetch(pwin);
+		int ch = waiting_keycodes() ? get_input(NULL) : wgetch(pwin);
 
-		if (ch == KEY_RESIZE) {
+		if (ch == KEY_RESIZE || ch == THE_WINDOW_RESIZED) {
 			wresize(pwin, LINES, COLS);
 			continue;
 		}
 		if (ch == ESC_CODE) {
-			wtimeout(pwin, 25);
-			int next = wgetch(pwin);
-			wtimeout(pwin, -1);
+			int next = waiting_keycodes() ? get_input(NULL) : ERR;
+			if (next == ERR) {
+				wtimeout(pwin, 25);
+				next = wgetch(pwin);
+				wtimeout(pwin, -1);
+			}
 			if (next == ERR) {
 				running = FALSE;
 				continue;

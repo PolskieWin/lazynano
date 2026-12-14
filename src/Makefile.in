@@ -227,7 +227,7 @@ am__installdirs = "$(DESTDIR)$(bindir)"
 PROGRAMS = $(bin_PROGRAMS)
 am_lazynano_OBJECTS = browser.$(OBJEXT) chars.$(OBJEXT) color.$(OBJEXT) \
 	cut.$(OBJEXT) files.$(OBJEXT) global.$(OBJEXT) help.$(OBJEXT) \
-	history.$(OBJEXT) lazyconfig.$(OBJEXT) lazyplugins.$(OBJEXT) lazysyntax.$(OBJEXT) \
+	history.$(OBJEXT) lazyconfig.$(OBJEXT) lazyplugins.$(OBJEXT) lazysplit.$(OBJEXT) lazysyntax.$(OBJEXT) \
 	move.$(OBJEXT) nano.$(OBJEXT) \
 	prompt.$(OBJEXT) rcfile.$(OBJEXT) search.$(OBJEXT) \
 	text.$(OBJEXT) utils.$(OBJEXT) winio.$(OBJEXT)
@@ -254,7 +254,7 @@ am__depfiles_remade = ./$(DEPDIR)/browser.Po ./$(DEPDIR)/chars.Po \
 	./$(DEPDIR)/color.Po ./$(DEPDIR)/cut.Po ./$(DEPDIR)/files.Po \
 	./$(DEPDIR)/global.Po ./$(DEPDIR)/help.Po \
 	./$(DEPDIR)/history.Po ./$(DEPDIR)/lazyconfig.Po \
-	./$(DEPDIR)/lazyplugins.Po ./$(DEPDIR)/lazysyntax.Po ./$(DEPDIR)/move.Po ./$(DEPDIR)/nano.Po \
+	./$(DEPDIR)/lazyplugins.Po ./$(DEPDIR)/lazysplit.Po ./$(DEPDIR)/lazysyntax.Po ./$(DEPDIR)/move.Po ./$(DEPDIR)/nano.Po \
 	./$(DEPDIR)/prompt.Po ./$(DEPDIR)/rcfile.Po \
 	./$(DEPDIR)/search.Po ./$(DEPDIR)/text.Po ./$(DEPDIR)/utils.Po \
 	./$(DEPDIR)/winio.Po
@@ -2252,6 +2252,7 @@ lazynano_SOURCES = \
 		history.c \
 		lazyconfig.c \
 		lazyplugins.c \
+		lazysplit.c \
 		lazysyntax.c \
 		move.c \
 		nano.c \
@@ -2361,6 +2362,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/history.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazyconfig.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazyplugins.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazysplit.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazysyntax.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/move.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/nano.Po@am__quote@ # am--include-marker

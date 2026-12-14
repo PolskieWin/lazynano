@@ -246,7 +246,8 @@ void finish(void)
 	wrefresh(footwin);
 
 #ifndef NANO_TINY
-	/* Deallocate the two or three subwindows. */
+	/* Deallocate the two or three subwindows (plus split view if active). */
+	lazy_split_free_windows();
 	if (topwin)
 		delwin(topwin);
 	delwin(midwin);
@@ -282,12 +283,14 @@ void close_and_go(void)
 #ifdef ENABLE_MULTIBUFFER
 	/* If there is another buffer, close this one; otherwise just terminate. */
 	if (openfile != openfile->next) {
+		openfilestruct *closing = openfile;
 		switch_to_next_buffer();
 		openfile = openfile->prev;
 		close_buffer();
 		openfile = openfile->next;
-		/* Adjust the count in the top bar. */
+		/* Adjust the count in the top bar and keep split view consistent. */
 		titlebar(NULL);
+		lazy_split_after_close(closing);
 	} else
 #endif
 	{
@@ -416,6 +419,7 @@ void die(const char *msg, ...)
 void window_init(void)
 {
 	/* When resizing, first delete the existing windows. */
+	lazy_split_free_windows();
 	if (midwin) {
 		if (topwin)
 			delwin(topwin);
@@ -442,11 +446,22 @@ void window_init(void)
 
 		editwinrows = LINES - toprows - bottomrows + (ISSET(ZERO) ? 1 : 0);
 
-		/* Set up the normal three subwindows. */
+		/* Set up the normal three subwindows (or split layout when active). */
 		if (toprows > 0)
 			topwin = newwin(toprows, COLS, 0, 0);
-		midwin = newwin(editwinrows, COLS, toprows, 0);
+		if (!lazy_split_init_windows(toprows, bottomrows))
+			midwin = newwin(editwinrows, COLS, toprows, 0);
 		footwin = newwin(bottomrows, COLS, LINES - bottomrows, 0);
+	}
+
+	/* Keep editwincols synced with active pane width (important in vertical split). */
+	{
+		int panecols = lazy_active_pane_cols();
+		if (margin > panecols - 4)
+			margin = 0;
+		editwincols = panecols - margin - sidebar;
+		if (editwincols < 1)
+			editwincols = 1;
 	}
 
 	/* Apply active coding theme background canvas to edit & footer windows. */
@@ -1081,7 +1096,9 @@ void regenerate_screen(void)
 	sidebar = (ISSET(INDICATOR) && LINES > 5 && COLS > 9) ? 1 : 0;
 	bardata = nrealloc(bardata, LINES * sizeof(int));
 
-	editwincols = COLS - margin - sidebar;
+	editwincols = lazy_active_pane_cols() - margin - sidebar;
+	if (editwincols < 1)
+		editwincols = 1;
 
 	/* Put the terminal in the desired state again, and
 	 * recreate the subwindows with their (new) sizes. */
@@ -1283,17 +1300,20 @@ int get_keycode(const char *keyname, const int standard)
 /* Ensure that the margin can accommodate the buffer's highest line number. */
 void confirm_margin(void)
 {
+	int panecols = lazy_active_pane_cols();
 	int needed_margin = digits(openfile->filebot->lineno) + 1;
 
 	/* When not requested or space is too tight, suppress line numbers. */
-	if (!ISSET(LINE_NUMBERS) || needed_margin > COLS - 4)
+	if (!ISSET(LINE_NUMBERS) || needed_margin > panecols - 4)
 		needed_margin = 0;
 
-	if (needed_margin != margin) {
+	if (needed_margin != margin || editwincols != panecols - margin - sidebar) {
 		bool keep_focus = (margin > 0) && focusing;
 
 		margin = needed_margin;
-		editwincols = COLS - margin - sidebar;
+		editwincols = panecols - margin - sidebar;
+		if (editwincols < 1)
+			editwincols = 1;
 
 #ifndef NANO_TINY
 		/* Ensure a proper starting column for the first screen row. */
@@ -1360,6 +1380,10 @@ int process_click(void)
 	/* If the click is wrong or already handled, we're done. */
 	if (retval != 0)
 		return retval;
+
+	/* Clicking in the inactive split pane focuses that pane. */
+	if (lazy_split_handle_mouse_click(click_row, click_col))
+		return 2;
 
 	/* If the click was in the edit window, put the cursor in that spot. */
 	if (wmouse_trafo(midwin, &click_row, &click_col, FALSE)) {

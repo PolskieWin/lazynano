@@ -746,3 +746,20 @@ void lazy_plugins_apply_keybinds(void);
 void lazy_plugins_pre_save(void);
 void lazy_plugins_post_save(const char *filename);
 void do_lazy_plugins(void);
+
+/* Functions in lazysplit.c. */
+extern bool lazy_split_active;
+extern bool lazy_split_vertical;
+extern int lazy_split_focus;
+extern openfilestruct *lazy_split_other;
+extern WINDOW *splitwin;
+extern WINDOW *splitdiv;
+void lazy_split_free_windows(void);
+int lazy_active_pane_cols(void);
+bool lazy_split_init_windows(int toprows, int bottomrows);
+void lazy_split_draw_inactive(void);
+void lazy_split_switch_pane(void);
+void lazy_split_close(void);
+void lazy_split_after_close(const openfilestruct *closed_buf);
+bool lazy_split_handle_mouse_click(int screen_y, int screen_x);
+void do_lazy_split(void);

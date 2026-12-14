@@ -1,6 +1,6 @@
 # lazynano
 
-A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup nag banners, on-demand lazy syntax loading, free-cursor editing, 12 full-canvas coding themes, a built-in **Plugins & Themes Manager (`^S`)**, and an interactive **Config Mode (`^Z`)**.
+A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup nag banners, on-demand lazy syntax loading, **Split View (`^D`)**, free-cursor editing, 12 full-canvas coding themes, a built-in **Plugins & Themes Manager (`^S`)**, and an interactive **Config Mode (`^Z`)**.
 
 ## Features
 
@@ -10,6 +10,11 @@ A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup na
   - Empty buffers load **0** syntax files; known file types (`.c`, `.py`, `.sh`, `.js`, `.json`, `.md`, `.rs`, `.go`, etc.) probe and parse only their single matching syntax file on demand.
   - Defers quoting regex compilation (`quotereg`) until justify is actually invoked.
   - Snappier `Esc` / `Alt` response (`escdelay = 10ms` vs `50ms`).
+- **Split View (`^D`, customizable in Config Mode):**
+  - Press `^D` to open a live split pane (auto-horizontal top/bottom on narrow/mobile screens `< 90` cols; auto-vertical left/right on wide screens `>= 90` cols).
+  - Press `^D` again while split for the 1-key menu: `[Space/s]` Switch pane, `[o]` Open file in active pane, `[n]` New empty buffer in active pane, `[v]` Flip Horizontal/Vertical, `[c]` Close split, `[Esc]` Cancel.
+  - Mouse click on the inactive pane focuses it immediately; closing buffers or resizing terminals handles split state safely.
+  - Rebind `Split View` (`lazysplit`) to any shortcut in `^Z` Config Mode (`2:Shortcuts`).
 - **Move freely before typing (`freecursor`):**
   - Move `Up`, `Down`, `Left`, and `Right` freely across an empty buffer or past line ends even when you haven't typed a single character yet.
   - Moving without typing never marks the buffer modified, so `^X` exits cleanly without save prompts.
@@ -150,6 +155,7 @@ lazynano --plugins         # Standalone Plugins & Themes Manager
 Default Classic shortcuts inside editor:
 - `^Z` (or `F2` / `Alt+2`) — **Config Mode** (profiles, key rebinder, toggles, themes)
 - `^S` — **Plugins & Themes Manager** (enable/run/create plugins & coding themes)
+- `^D` — **Split View** (first press splits; press again for `[Space]` Switch / `[o]` Open / `[n]` New / `[v]` H/V / `[c]` Close)
 - `^O` / `^X` — Classic Write Out / Exit
 - `Alt+1` — Duplicate current line (or marked lines)
 - `Alt+3` — Toggle comment

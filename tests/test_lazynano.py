@@ -308,12 +308,12 @@ def test_config_mode_standalone_and_boot_persistence():
             cfg = f.read()
         assert "set profile modern" in cfg, f"Profile not persisted: {cfg!r}"
 
-        # Fresh boot: verify Lazy Modern shortcuts (^D duplicate, ^S save, ^Q quit) work!
+        # Fresh boot: verify Lazy Modern shortcuts (M-1 duplicate, ^S save, ^Q quit) work!
         fpath = os.path.join(td, "modern_boot.txt")
         sess = PtySession([fpath], env=env)
         sess.read_some(0.35)
         sess.send(b"modern", wait=0.1)
-        sess.send(b"\x04", wait=0.15)  # ^D duplicate line in Modern profile
+        sess.send(b"\x1b1", wait=0.15)  # M-1 duplicate line
         sess.send(b"\x13", wait=0.15)  # ^S save
         sess.send(b"\x11", wait=0.05)  # ^Q exit in Modern profile
         rc, _ = sess.wait_exit()
@@ -392,7 +392,8 @@ def test_config_mode_conflict_safety_and_tiny_term():
         sess.send(b"2", wait=0.12)  # Shortcuts tab
         sess.send(b"j", wait=0.06)  # Row 1: Config Mode
         sess.send(b"j", wait=0.06)  # Row 2: Plugins & Themes
-        sess.send(b"j", wait=0.06)  # Row 3: Quick Save
+        sess.send(b"j", wait=0.06)  # Row 3: Split View
+        sess.send(b"j", wait=0.06)  # Row 4: Quick Save
         sess.send(b"\r", wait=0.12)
         sess.send(b"\x18", wait=0.15)  # Ctrl+X -> should move Exit to ^Q safely!
         sess.send(b"s", wait=0.2)
@@ -464,13 +465,13 @@ def test_termux_compact_profile_on_boot():
         with open(cfgfile) as f:
             assert "set profile termux" in f.read()
 
-        # Boot with Termux Compact: ^D duplicates, ^/ comments, ^Q saves & quits!
+        # Boot with Termux Compact: M-1 duplicates, ^/ comments, ^Z Config works, ^Q saves & quits!
         fpath = os.path.join(td, "termux.py")
         with open(fpath, "w") as f:
             f.write("x = 1\n")
         sess = PtySession([fpath], env=env)
         sess.read_some(0.35)
-        sess.send(b"\x04", wait=0.12)  # ^D duplicate line -> now on line 2 ("x = 1")
+        sess.send(b"\x1b1", wait=0.12)  # M-1 duplicate line -> now on line 2 ("x = 1")
         sess.send(b"\x1f", wait=0.12)  # ^/ toggle comment on line 2 -> "#x = 1"
         sess.send(b"\x11", wait=0.05)  # ^Q one-key Save & Quit
         rc, _ = sess.wait_exit()
@@ -713,6 +714,261 @@ def test_freecursor_move_without_typing():
         assert content == "\n\n    here\n", f"Free cursor placement mismatch: {content!r}"
 
 
+def test_narrow_44col_termux_compact_no_collision():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgdir = os.path.join(xdg, "lazynano")
+        os.makedirs(cfgdir, exist_ok=True)
+        with open(os.path.join(cfgdir, "lazynanorc"), "w") as f:
+            f.write("set profile termux\nset theme gruvbox\nset freecursor\n")
+
+        # Match exact Termux phone width (44x30) from user bug report!
+        sess = PtySession([], env=env, rows=30, cols=44)
+        out = strip_ansi(sess.read_some(0.45))
+
+        # Must NOT show broken "Ins Read Fil" or smashed adjacent key labels
+        assert "Ins " not in out, f"Unreachable Ins key shown in Termux Compact: {out!r}"
+        assert "Out^" not in out and "Fil^" not in out, f"Bottom bar collision detected: {out!r}"
+        assert "^Z Config" in out, f"^Z Config missing on 44-col phone bar: {out!r}"
+        assert "^S Plugins" in out, f"^S Plugins missing on 44-col phone bar: {out!r}"
+        assert "^D Split" in out, f"^D Split missing on 44-col phone bar: {out!r}"
+
+        # ^Z must open Config Mode in Termux Compact (no F2 required!) and show ALL 4 tabs
+        sess.send(b"\x1a", wait=0.3)
+        cfg_out = strip_ansi(sess.read_some(0.15))
+        assert "lazynano Config Mode" in cfg_out, f"^Z failed in Termux Compact: {cfg_out!r}"
+        for tab_lbl in ("1:Mode", "2:Keys", "3:Opts", "4:Save"):
+            assert tab_lbl in cfg_out, f"Compact tab '{tab_lbl}' missing at 44 cols: {cfg_out!r}"
+        sess.send(b"q", wait=0.2)
+
+        # ^S must open Plugins & Themes Manager and show [ACTIVE] on 44-col Themes tab
+        sess.send(b"\x13", wait=0.3)
+        sess.send(b"2", wait=0.2)  # Themes tab
+        th_out = strip_ansi(sess.read_some(0.15))
+        assert "[ACTIVE]" in th_out, f"[ACTIVE] clipped off on 44-col Themes tab: {th_out!r}"
+        sess.send(b"q", wait=0.2)
+
+        sess.send(b"\x18", wait=0.05)  # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_split_view_horizontal_vertical_switch_open_close():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        f1 = os.path.join(td, "one.txt")
+        f2 = os.path.join(td, "two.txt")
+        with open(f1, "w") as f:
+            f.write("FIRST_FILE_CONTENT\n")
+        with open(f2, "w") as f:
+            f.write("SECOND_FILE_CONTENT\n")
+
+        # 1) Narrow screen (48x24) -> ^D opens horizontal split by default
+        sess = PtySession([f1], env=env, rows=24, cols=48)
+        sess.read_some(0.35)
+        sess.send(b"\x04", wait=0.25)  # ^D opens horizontal split (new buffer in bottom pane)
+        out = strip_ansi(sess.read_some(0.15))
+        assert "Split ON" in out, f"Split did not activate: {out!r}"
+        assert "FIRST_FILE_CONTENT" in out, f"Inactive top pane missing original file: {out!r}"
+        assert "Bot*" in out, f"Expected Bot* active divider on horizontal split: {out!r}"
+
+        # Type in bottom pane, switch to top pane via ^D + Space, edit top pane, close split
+        sess.send(b"BOTTOM_TEXT", wait=0.1)
+        sess.send(b"\x04", wait=0.15)  # Split menu
+        sess.send(b" ", wait=0.25)     # Switch to top pane (one.txt)
+        sw_out = strip_ansi(sess.read_some(0.15))
+        assert "Top*" in sw_out, f"Did not switch to Top* pane: {sw_out!r}"
+        assert "BOTTOM_TEXT" in sw_out, f"Inactive bottom pane missing typed text: {sw_out!r}"
+
+        # Edit top pane and save via M-5
+        sess.send(b"TOP_", wait=0.1)
+        sess.send(b"\x1b5", wait=0.15)  # M-5 Quick Save one.txt
+        with open(f1) as f:
+            assert f.read().startswith("TOP_FIRST_FILE_CONTENT"), "Top pane edit not saved!"
+
+        # Close split via fast burst ^D + c in a single write, then exit both buffers cleanly
+        sess.send(b"\x04c", wait=0.25)
+        cl_out = strip_ansi(sess.read_some(0.15))
+        assert "Split view closed" in cl_out, f"Split close message missing: {cl_out!r}"
+        sess.send(b"\x18", wait=0.15)  # Close one.txt (unmodified) -> switches to unsaved bottom buf
+        sess.send(b"\x18", wait=0.12)  # Close bottom buf -> asks save?
+        sess.send(b"n", wait=0.05)     # No -> exits cleanly
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+        # 2) Wide screen (100x24) -> ^D opens vertical split, flip H/V, open f2, close active safely
+        sess = PtySession([f1], env=env, rows=24, cols=100)
+        sess.read_some(0.35)
+        sess.send(b"\x04", wait=0.25)  # Vertical split (Left=one.txt, Right=New Buffer active)
+        v_out = strip_ansi(sess.read_some(0.15))
+        assert "[Left]" in v_out, f"Vertical split header missing on wide terminal: {v_out!r}"
+
+        # Flip to horizontal via ^D + v, then back to vertical via ^D + v
+        sess.send(b"\x04", wait=0.12)
+        sess.send(b"v", wait=0.2)
+        h_out = strip_ansi(sess.read_some(0.12))
+        assert "Horizontal" in h_out, f"Flip to horizontal failed: {h_out!r}"
+        sess.send(b"\x04", wait=0.12)
+        sess.send(b"v", wait=0.2)
+        v2_out = strip_ansi(sess.read_some(0.12))
+        assert "Vertical" in v2_out, f"Flip back to vertical failed: {v2_out!r}"
+
+        # Open f2 inside active split pane via ^D + o
+        sess.send(b"\x04", wait=0.12)
+        sess.send(b"o", wait=0.15)
+        sess.send((f2 + "\r").encode(), wait=0.3)
+        o_out = strip_ansi(sess.read_some(0.15))
+        assert "SECOND_FILE_CONTENT" in o_out, f"Opening file in split pane failed: {o_out!r}"
+
+        # Close active buffer with ^X while split active -> must NOT crash!
+        sess.send(b"\x18", wait=0.15)  # Close f2 -> 2 buffers left (New Buffer + f1), split stays valid
+        sess.send(b"\x18", wait=0.15)  # Close next buffer -> 1 buffer left, split auto-closes cleanly!
+        sess.send(b"\x18", wait=0.05)  # Close final buffer -> exit 0
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_split_view_custom_rebind_in_config():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+
+        # Rebind Split View (row 3 in Shortcuts tab) from ^D -> M-8 in Config Mode
+        sess = PtySession(["--config"], env=env)
+        sess.read_some(0.35)
+        sess.send(b"2", wait=0.12)   # Shortcuts tab
+        sess.send(b"j", wait=0.05)   # Row 1: Config Mode
+        sess.send(b"j", wait=0.05)   # Row 2: Plugins & Themes
+        sess.send(b"j", wait=0.05)   # Row 3: Split View
+        sess.send(b"\r", wait=0.12)  # Capture new key
+        sess.send(b"\x1b8", wait=0.15)  # Alt+8 (M-8)
+        sess.send(b"s", wait=0.2)    # Save
+        sess.send(b"q", wait=0.05)   # Close
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(cfgfile) as f:
+            cfg = f.read()
+        assert "bind M-8 lazysplit main" in cfg, f"Custom split bind missing in rc: {cfg!r}"
+
+        # Relaunch and press M-8 -> must open Split View and advertise M-8!
+        sess = PtySession([], env=env, rows=24, cols=80)
+        out0 = strip_ansi(sess.read_some(0.35))
+        assert "M-8 Split" in out0, f"Bottom bar did not update to M-8 Split: {out0!r}"
+        sess.send(b"\x1b8", wait=0.25)  # M-8 opens split
+        out1 = strip_ansi(sess.read_some(0.15))
+        assert "Split ON (M-8:" in out1, f"Custom M-8 did not trigger split view: {out1!r}"
+        sess.send(b"\x1b8", wait=0.12)
+        sess.send(b"c", wait=0.15)      # Close split
+        sess.send(b"\x18", wait=0.1)    # Close buf 2
+        sess.send(b"\x18", wait=0.05)   # Exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_freecursor_up_prunes_ghost_lines_and_softwrap_right():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+
+        # 1) Empty buffer: Down x6 then Up x6 -> ghost lines 2..7 pruned cleanly!
+        sess = PtySession([], env=env, rows=24, cols=44)
+        sess.read_some(0.35)
+        for _ in range(6):
+            sess.send(b"\x1b[B", wait=0.04)  # Down
+        for _ in range(6):
+            sess.send(b"\x1b[A", wait=0.04)  # Up
+        sess.send(b"\x03", wait=0.15)  # ^C report cursor position -> must show "line  1/1"!
+        out = strip_ansi(sess.read_some(0.15))
+        assert re.search(r"line\s+1/1\b", out), f"Ghost lines not pruned on Up! Output: {out!r}"
+        sess.send(b"\x18", wait=0.05)  # ^X exits cleanly without prompting
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+        # 2) Existing file: Down x3 + Up x3 keeps file intact and unmodified
+        fpath = os.path.join(td, "existing.txt")
+        with open(fpath, "w") as f:
+            f.write("keep me\n")
+        sess = PtySession([fpath], env=env, rows=24, cols=44)
+        sess.read_some(0.35)
+        for _ in range(3):
+            sess.send(b"\x1b[B", wait=0.04)
+        for _ in range(3):
+            sess.send(b"\x1b[A", wait=0.04)
+        sess.send(b"\x18", wait=0.05)  # Must exit immediately (unmodified!)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "keep me\n"
+
+        # 3) Step Right past softwrap edge on narrow 44-col screen -> no crash
+        sess = PtySession([], env=env, rows=24, cols=44)
+        sess.read_some(0.35)
+        sess.send(b"\x1b[C" * 45, wait=0.2)
+        sess.send(b"\x18", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_filter_plugin_then_undo_no_crash():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        jfile = os.path.join(td, "undo_filter.json")
+        with open(jfile, "w") as f:
+            f.write('{"z":1,"a":2}\n')
+
+        sess = PtySession([jfile], env=env)
+        sess.read_some(0.35)
+        # Make an edit first to populate undo stack, then revert so JSON is valid
+        sess.send(b" ", wait=0.06)
+        sess.send(b"\x7f", wait=0.06)
+        # Run Format JSON plugin via ^S (give python3 -m json.tool time on ARM64)
+        sess.send(b"\x13", wait=0.25)
+        sess.send(b"j", wait=0.06)
+        sess.send(b"j", wait=0.06)
+        sess.send(b"\r", wait=0.9)
+        # Now press M-U (Undo) twice -> must NOT crash or corrupt buffer!
+        sess.send(b"\x1bu", wait=0.18)
+        sess.send(b"\x1bu", wait=0.18)
+        out = strip_ansi(sess.read_some(0.2))
+        assert "Nothing to undo" in out, f"Expected clean empty undo stack after filter: {out!r}"
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(jfile) as f:
+            content = f.read()
+        assert '"z": 1' in content and '"a": 2' in content
+
+
+def test_split_sigwinch_resize_and_tiny_term():
+    import signal as _sig
+
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        sess = PtySession([], env=env, rows=24, cols=100)
+        sess.read_some(0.35)
+        sess.send(b"\x04", wait=0.25)  # Open vertical split
+
+        # Shrink to narrow phone size (44x18) -> vertical falls back to horizontal
+        fcntl.ioctl(sess.master, termios.TIOCSWINSZ, struct.pack("HHHH", 18, 44, 0, 0))
+        os.kill(sess.proc.pid, _sig.SIGWINCH)
+        sess.read_some(0.25)
+
+        # Shrink to ultra-tiny (8x20) -> graceful single-pane fallback, no crash
+        fcntl.ioctl(sess.master, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 20, 0, 0))
+        os.kill(sess.proc.pid, _sig.SIGWINCH)
+        sess.read_some(0.25)
+
+        # Restore back to wide (24x100) and close cleanly
+        fcntl.ioctl(sess.master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+        os.kill(sess.proc.pid, _sig.SIGWINCH)
+        sess.read_some(0.25)
+        sess.send(b"\x04", wait=0.12)
+        sess.send(b"c", wait=0.15)
+        sess.send(b"\x18", wait=0.1)
+        sess.send(b"\x18", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
 TESTS = [
     test_cli_branding_and_help,
     test_no_welcome_banner,
@@ -733,6 +989,12 @@ TESTS = [
     test_add_custom_plugin_with_shortcut,
     test_coding_themes_and_custom_theme_creation,
     test_freecursor_move_without_typing,
+    test_narrow_44col_termux_compact_no_collision,
+    test_split_view_horizontal_vertical_switch_open_close,
+    test_split_view_custom_rebind_in_config,
+    test_freecursor_up_prunes_ghost_lines_and_softwrap_right,
+    test_filter_plugin_then_undo_no_crash,
+    test_split_sigwinch_resize_and_tiny_term,
 ]
 
 

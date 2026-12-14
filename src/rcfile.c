@@ -240,6 +240,8 @@ keystruct *strtosc(const char *input)
 		s->func = do_lazy_config;
 	else if (!strcmp(input, "lazyplugins") || !strcmp(input, "plugins"))
 		s->func = do_lazy_plugins;
+	else if (!strcmp(input, "lazysplit") || !strcmp(input, "split"))
+		s->func = do_lazy_split;
 #ifndef NANO_TINY
 	else if (!strcmp(input, "duplicateline"))
 		s->func = do_duplicate_line;

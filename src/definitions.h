@@ -588,6 +588,8 @@ typedef struct openfilestruct {
 		/* The current line for this file. */
 	size_t totsize;
 		/* The file's total number of characters. */
+	size_t lazy_ghost_lines;
+		/* Phantom trailing blank lines created by free-cursor Down moves. */
 	size_t firstcolumn;
 		/* The starting column of the top line of the edit window.
 		 * When not in softwrap mode, it's always zero. */

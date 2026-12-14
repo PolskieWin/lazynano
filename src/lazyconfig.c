@@ -32,9 +32,9 @@ static const char *profile_names[LAZY_PROFILE_COUNT] = {
 };
 
 static const char *profile_labels[LAZY_PROFILE_COUNT] = {
-	"Classic Nano   (^O/^X/^W/^K/^U, ^Z Config, ^S Plugins)",
-	"Lazy Modern    (^S Save, ^Q Quit, ^F Find, ^Z Undo)",
-	"Termux Compact (^S Save, ^Q Save+Quit, ^F Find, ^D Dup)"
+	"Classic Nano   (^O/^X/^W, ^Z Cfg, ^S Plug, ^D Split)",
+	"Lazy Modern    (^S Save, ^Q Quit, ^F Find, ^D Split)",
+	"Termux Compact (^Z Cfg, ^S Plug, ^D Split, ^Q Save+Quit)"
 };
 
 typedef struct lazy_theme_spec {
@@ -146,20 +146,22 @@ typedef struct lazy_action_entry {
 
 static lazy_action_entry lazy_actions[] = {
 	{"exit",          "Exit / Close Buffer",  do_exit,              MMAIN, "^X",  "^Q",  "^X",  ""},
-	{"lazyconfig",    "Config Mode",          do_lazy_config,       MMAIN, "^Z",  "F2",  "F2",  ""},
-	{"lazyplugins",   "Plugins & Themes",     do_lazy_plugins,      MMAIN, "^S",  "M-5", "M-5", ""},
-	{"savefile",      "Quick Save",           do_savefile,          MMAIN, "M-5", "^S",  "^S",  ""},
+	{"lazyconfig",    "Config Mode",          do_lazy_config,       MMAIN, "^Z",  "M-2", "^Z",  ""},
+	{"lazyplugins",   "Plugins & Themes",     do_lazy_plugins,      MMAIN, "^S",  "M-5", "^S",  ""},
+	{"lazysplit",     "Split View",           do_lazy_split,        MMAIN, "^D",  "^D",  "^D",  ""},
+	{"savefile",      "Quick Save",           do_savefile,          MMAIN, "M-5", "^S",  "M-5", ""},
 	{"writeout",      "Write Out (Save As)",  do_writeout,          MMAIN, "^O",  "^W",  "^O",  ""},
 	{"quicksaveexit", "Save & Quit (1-key)",  do_quicksave_exit,    MMAIN, "M-4", "M-4", "^Q",  ""},
+	{"insert",        "Read / Insert File",   do_insertfile,        MMAIN, "^R",  "^O",  "M-O", ""},
 	{"whereis",       "Find / Search",        do_search_forward,    MMAIN, "^W",  "^F",  "^F",  ""},
 	{"replace",       "Search & Replace",     do_replace,           MMAIN, "^\\", "^R",  "^R",  ""},
 	{"cut",           "Cut Line / Selection", cut_text,             MMAIN, "^K",  "^X",  "^K",  ""},
 	{"copy",          "Copy Line / Selection",copy_text,            MMAIN, "M-6", "^C",  "M-6", ""},
 	{"paste",         "Paste",                paste_text,           MMAIN, "^U",  "^V",  "^U",  ""},
 #ifndef NANO_TINY
-	{"undo",          "Undo",                 do_undo,              MMAIN, "M-U", "^Z",  "^Z",  ""},
-	{"redo",          "Redo",                 do_redo,              MMAIN, "M-E", "^Y",  "^Y",  ""},
-	{"duplicateline", "Duplicate Line",       do_duplicate_line,    MMAIN, "M-1", "^D",  "^D",  ""},
+	{"undo",          "Undo",                 do_undo,              MMAIN, "M-U", "^Z",  "M-U", ""},
+	{"redo",          "Redo",                 do_redo,              MMAIN, "M-E", "^Y",  "M-E", ""},
+	{"duplicateline", "Duplicate Line",       do_duplicate_line,    MMAIN, "M-1", "M-1", "M-1", ""},
 #endif
 #ifdef ENABLE_COMMENT
 	{"comment",       "Toggle Comment",       do_comment,           MMAIN, "M-3", "M-3", "^/",  ""},
@@ -815,6 +817,13 @@ static const char *tab_names[TAB_COUNT] = {
 	"4:Save/Reset"
 };
 
+static const char *tab_names_compact[TAB_COUNT] = {
+	"1:Mode",
+	"2:Keys",
+	"3:Opts",
+	"4:Save"
+};
+
 static size_t tab_item_count(int tab)
 {
 	switch (tab) {
@@ -861,20 +870,25 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 	}
 	wattroff(win, interface_color_pair[TITLE_BAR] | A_BOLD);
 
-	/* Row 2: Tab bar */
-	int tx = 2;
+	/* Row 2: Tab bar (uses compact labels on narrow screens so all 4 tabs fit) */
+	const char **tnames = (cols < 56) ? tab_names_compact : tab_names;
+	int tab_gap = (cols < 56) ? 2 : 3;
+	int tx = (cols < 56) ? 1 : 2;
 	for (int t = 0; t < TAB_COUNT; t++) {
 		int attr = (t == tab) ? (A_REVERSE | A_BOLD) : A_NORMAL;
 		wattron(win, attr);
-		if (tx + (int)strlen(tab_names[t]) + 2 < cols)
-			mvwprintw(win, 2, tx, " %s ", tab_names[t]);
+		if (tx + (int)strlen(tnames[t]) + 2 <= cols)
+			mvwprintw(win, 2, tx, " %s ", tnames[t]);
 		wattroff(win, attr);
-		tx += (int)strlen(tab_names[t]) + 3;
+		tx += (int)strlen(tnames[t]) + tab_gap;
 	}
 
 	mvwhline(win, 3, 0, '-', cols);
 
 	size_t total = tab_item_count(tab);
+	int valw = cols - 26;
+	if (valw < 6)
+		valw = 6;
 	for (int r = 0; r < body_rows; r++) {
 		size_t idx = scroll + (size_t)r;
 		if (idx >= total)
@@ -890,12 +904,12 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 		if (tab == TAB_PRESETS) {
 			if (idx == 0) {
 				mvwprintw(win, y, 2, "%-16s : < %.*s >",
-						"Shortcut Profile", cols - 26, profile_labels[lazy_current_profile]);
+						"Shortcut Profile", valw, profile_labels[lazy_current_profile]);
 			} else if (idx == 1) {
 				const char *tlabel = (lazy_custom_theme_name[0] != '\0') ?
 						lazy_custom_theme_name : builtin_themes[lazy_current_theme].label;
 				mvwprintw(win, y, 2, "%-16s : < %.*s >",
-						"Coding Theme", cols - 26, tlabel);
+						"Coding Theme", valw, tlabel);
 			} else if (idx == 2) {
 				mvwprintw(win, y, 2, "%-16s : < %zd spaces >",
 						"Tab Size", tabsize > 0 ? tabsize : 4);
@@ -906,8 +920,15 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 			char linebuf[256];
 
 			if (is_sel && capturing) {
-				snprintf(linebuf, sizeof(linebuf), "%-24s  [ PRESS NEW KEY... (Esc cancels) ]",
-						lazy_actions[idx].label);
+				if (cols < 52)
+					snprintf(linebuf, sizeof(linebuf), "%-18.18s [PRESS KEY..]", lazy_actions[idx].label);
+				else
+					snprintf(linebuf, sizeof(linebuf), "%-24s  [ PRESS NEW KEY... (Esc cancels) ]",
+							lazy_actions[idx].label);
+			} else if (cols < 52) {
+				snprintf(linebuf, sizeof(linebuf), "%-20.20s %-6s %s",
+						lazy_actions[idx].label, key,
+						is_custom ? "(cust)" : "(prof)");
 			} else {
 				snprintf(linebuf, sizeof(linebuf), "%-24s  %-10s  %s",
 						lazy_actions[idx].label, key,
@@ -957,11 +978,16 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 			if (lazy_actions[i].custom_key[0] != '\0')
 				custom_count++;
 
-		mvwprintw(win, body_top + 3, 2, "Config file : %.*s", cols - 18, cfgpath);
-		mvwprintw(win, body_top + 4, 2, "Profile     : %s   Theme: %s   Custom binds: %zu",
+		char infobuf[256];
+		int cfgw = cols - 18;
+		if (cfgw < 8)
+			cfgw = 8;
+		mvwprintw(win, body_top + 3, 2, "Config file : %.*s", cfgw, cfgpath);
+		snprintf(infobuf, sizeof(infobuf), "Profile: %s | Theme: %s | Binds: %zu",
 				profile_names[lazy_current_profile],
 				lazy_get_active_theme_name(),
 				custom_count);
+		mvwaddnstr(win, body_top + 4, 2, infobuf, cols - 4);
 	}
 
 	mvwhline(win, rows - 3, 0, '-', cols);
@@ -1030,17 +1056,20 @@ void do_lazy_config(void)
 		draw_config_ui(cfgwin, tab, sel, scroll, status_msg, FALSE);
 
 		wtimeout(cfgwin, -1);
-		int ch = wgetch(cfgwin);
+		int ch = waiting_keycodes() ? get_input(NULL) : wgetch(cfgwin);
 
-		if (ch == KEY_RESIZE) {
+		if (ch == KEY_RESIZE || ch == THE_WINDOW_RESIZED) {
 			wresize(cfgwin, LINES, COLS);
 			continue;
 		}
 
 		if (ch == ESC_CODE) {
-			wtimeout(cfgwin, 25);
-			int next = wgetch(cfgwin);
-			wtimeout(cfgwin, -1);
+			int next = waiting_keycodes() ? get_input(NULL) : ERR;
+			if (next == ERR) {
+				wtimeout(cfgwin, 25);
+				next = wgetch(cfgwin);
+				wtimeout(cfgwin, -1);
+			}
 			if (next == ERR) {
 				running = FALSE;
 				continue;

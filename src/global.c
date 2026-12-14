@@ -618,6 +618,7 @@ void shortcut_init(void)
 	const char *exit_gist = N_("Close the current buffer / Exit from lazynano");
 	const char *lazyconfig_gist = N_("Open interactive lazynano Config Mode");
 	const char *lazyplugins_gist = N_("Open Plugins & Themes Manager");
+	const char *lazysplit_gist = N_("Open or manage Split View (switch/open/flip/close)");
 	const char *quicksaveexit_gist = N_("Save named file and exit immediately");
 #ifndef NANO_TINY
 	const char *duplicateline_gist = N_("Duplicate the current line (or marked lines)");
@@ -822,18 +823,20 @@ void shortcut_init(void)
 	add_to_funcs(do_writeout, MMAIN,
 			N_("Write Out"), WHENHELP(writeout_gist), TOGETHER);
 
-#ifdef ENABLE_JUSTIFY
-	/* In restricted mode, replace Insert with Justify, when possible;
-	 * otherwise, show Insert anyway, to keep the help items paired. */
-	if (!ISSET(RESTRICTED))
-#endif
-		add_to_funcs(do_insertfile, MMAIN,
-				N_("Read File"), WHENHELP(readfile_gist), BLANKAFTER);
-#ifdef ENABLE_JUSTIFY
-	else
-		add_to_funcs(do_justify, MMAIN,
-				N_("Justify"), WHENHELP(justify_gist), BLANKAFTER);
-#endif
+	if (!ISSET(RESTRICTED)) {
+		add_to_funcs(do_lazy_config, MMAIN,
+				N_("Config"), WHENHELP(lazyconfig_gist), TOGETHER);
+		add_to_funcs(do_lazy_plugins, MMAIN,
+				N_("Plugins"), WHENHELP(lazyplugins_gist), TOGETHER);
+	}
+	add_to_funcs(do_lazy_split, MMAIN,
+			N_("Split"), WHENHELP(lazysplit_gist), TOGETHER);
+
+	add_to_funcs(cut_text, MMAIN,
+			N_("Cut"), WHENHELP(cut_gist), TOGETHER);
+
+	add_to_funcs(paste_text, MMAIN,
+			N_("Paste"), WHENHELP(paste_gist), BLANKAFTER);
 
 #ifdef ENABLE_HELP
 	/* The description ("x") and blank_after (0) are irrelevant,
@@ -858,17 +861,20 @@ void shortcut_init(void)
 			"Next", WHENHELP(findnext_gist), BLANKAFTER);
 #endif
 
-	add_to_funcs(cut_text, MMAIN,
-			N_("Cut"), WHENHELP(cut_gist), TOGETHER);
-
-	add_to_funcs(paste_text, MMAIN,
-			N_("Paste"), WHENHELP(paste_gist), BLANKAFTER);
+#ifdef ENABLE_JUSTIFY
+	/* In restricted mode, replace Insert with Justify, when possible;
+	 * otherwise, show Insert anyway, to keep the help items paired. */
+	if (!ISSET(RESTRICTED))
+#endif
+		add_to_funcs(do_insertfile, MMAIN,
+				N_("Read File"), WHENHELP(readfile_gist), BLANKAFTER);
+#ifdef ENABLE_JUSTIFY
+	else
+		add_to_funcs(do_justify, MMAIN,
+				N_("Justify"), WHENHELP(justify_gist), BLANKAFTER);
+#endif
 
 	if (!ISSET(RESTRICTED)) {
-		add_to_funcs(do_lazy_config, MMAIN,
-				N_("Config"), WHENHELP(lazyconfig_gist), TOGETHER);
-		add_to_funcs(do_lazy_plugins, MMAIN,
-				N_("Plugins"), WHENHELP(lazyplugins_gist), TOGETHER);
 #ifndef NANO_TINY
 		add_to_funcs(do_execute, MMAIN,
 				N_("Execute"), WHENHELP(execute_gist), TOGETHER);
@@ -1304,7 +1310,8 @@ void shortcut_init_keys(void)
 		add_to_sclist(MMAIN, "^S", 0, do_savefile);
 		add_to_sclist(MMAIN, "^W", 0, do_writeout);
 		add_to_sclist(MMAIN, "^O", 0, do_insertfile);
-		add_to_sclist(MMAIN|MBROWSER|MHELP, "^D", 0, do_findprevious);
+		add_to_sclist(MBROWSER|MHELP, "^D", 0, do_findprevious);
+		add_to_sclist(MMAIN, "^D", 0, do_lazy_split);
 		add_to_sclist(MMAIN|MBROWSER|MHELP, "^G", 0, do_findnext);
 		add_to_sclist(MMAIN, "^R", 0, do_replace);
 		add_to_sclist(MMAIN, "^T", 0, do_gotolinecolumn);
@@ -1336,7 +1343,8 @@ void shortcut_init_keys(void)
 		add_to_sclist(MMAIN|MBROWSER|MHELP|MLINTER, "^V", 0, do_page_down);
 		add_to_sclist(MMAIN, "^C", 0, report_cursor_position);
 		add_to_sclist(MMOST, "^H", '\b', do_backspace);
-		add_to_sclist(MMOST, "^D", 0, do_delete);
+		add_to_sclist(MMOST & ~MMAIN, "^D", 0, do_delete);
+		add_to_sclist(MMAIN, "^D", 0, do_lazy_split);
 	}
 	add_to_sclist(MMOST, "Bsp", KEY_BACKSPACE, do_backspace);
 	add_to_sclist(MMOST, "Sh-Del", SHIFT_DELETE, do_backspace);

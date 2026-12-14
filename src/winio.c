@@ -1601,7 +1601,9 @@ int get_mouseinput(int *mouse_y, int *mouse_x)
 	/* Handle clicks/releases of the first mouse button. */
 	if (event.bstate & (BUTTON1_RELEASED | BUTTON1_CLICKED)) {
 		/* Clicking in the "scrollbar" goes to the roughly corresponding line. */
-		if (in_middle && sidebar && event.x == (COLS - 1) && currmenu == MMAIN) {
+		if (in_middle && sidebar &&
+				event.x == (getbegx(midwin) + lazy_active_pane_cols() - 1) &&
+				currmenu == MMAIN) {
 			wmouse_trafo(midwin, mouse_y, mouse_x, FALSE);
 			*mouse_y += (*mouse_y ? 1 : 0);
 			goto_line_and_column(openfile->filebot->lineno * *mouse_y / editwinrows + 1,
@@ -2474,9 +2476,12 @@ void bottombars(int menu)
 		if ((number % 2) == 1 && (index + 2 == number))
 			thiswidth += itemwidth;
 
-		/* For the last two items, use also the remaining slack. */
+		/* For the last two items, use also the remaining slack.
+		 * For all earlier columns, keep a 1-space gap before the next shortcut. */
 		if (index + 2 >= number)
 			thiswidth += COLS % itemwidth;
+		else if (thiswidth > 2)
+			thiswidth--;
 
 		post_one_key(s->keystr, _(f->tag), thiswidth);
 
@@ -2570,7 +2575,7 @@ void draw_row(int row, const char *converted, linestruct *line, size_t from_col)
 
 #ifndef NANO_TINY
 	if (sidebar)
-		mvwaddch(midwin, row, COLS - 1, bardata[row]);
+		mvwaddch(midwin, row, lazy_active_pane_cols() - 1, bardata[row]);
 #endif
 
 #ifdef ENABLE_COLOR
@@ -2835,7 +2840,7 @@ int update_line(linestruct *line, size_t index)
 	}
 	if (has_more) {
 		wattron(midwin, hilite_attribute);
-		mvwaddch(midwin, row, COLS - 1 - sidebar, '>');
+		mvwaddch(midwin, row, lazy_active_pane_cols() - 1 - sidebar, '>');
 		wattroff(midwin, hilite_attribute);
 	}
 
@@ -3049,7 +3054,7 @@ void draw_scrollbar(void)
 	for (int row = 0; row < editwinrows; row++) {
 		bardata[row] = ' '|interface_color_pair[SCROLL_BAR]|
 					((row < lowest || row > highest) ? A_NORMAL : A_REVERSE);
-		mvwaddch(midwin, row, COLS - 1, bardata[row]);
+		mvwaddch(midwin, row, lazy_active_pane_cols() - 1, bardata[row]);
 	}
 }
 #endif
@@ -3412,7 +3417,7 @@ void edit_refresh(void)
 		blank_row(midwin, row);
 #ifndef NANO_TINY
 		if (sidebar)
-			mvwaddch(midwin, row, COLS - 1, bardata[row]);
+			mvwaddch(midwin, row, lazy_active_pane_cols() - 1, bardata[row]);
 #endif
 		row++;
 	}
@@ -3420,6 +3425,9 @@ void edit_refresh(void)
 #ifdef TIMEREFRESH
 	statusline(NOTICE, "Refresh: %.1f ms", 1000 * (double)(clock() - start) / CLOCKS_PER_SEC);
 #endif
+
+	if (lazy_split_active)
+		lazy_split_draw_inactive();
 
 	place_the_cursor();
 
@@ -3535,7 +3543,7 @@ void spotlight(size_t from_col, size_t to_col)
 	wattron(midwin, interface_color_pair[SPOTLIGHTED]);
 	waddnstr(midwin, word, actual_x(word, to_col));
 	if (overshoots)
-		mvwaddch(midwin, openfile->cursor_row, COLS - 1 - sidebar, '>');
+		mvwaddch(midwin, openfile->cursor_row, lazy_active_pane_cols() - 1 - sidebar, '>');
 	wattroff(midwin, interface_color_pair[SPOTLIGHTED]);
 
 	free(word);
