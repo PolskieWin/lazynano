@@ -336,6 +336,8 @@ functionptrtype func_from_key(const int keycode);
 functionptrtype interpret(const int keycode);
 #endif
 int keycode_from_string(const char *keystring);
+void reset_sclist(void);
+void shortcut_init_keys(void);
 void shortcut_init(void);
 const char *epithet_of_flag(int flag);
 
@@ -415,8 +417,12 @@ void suggest_ctrlT_ctrlZ(void);
 void finish(void);
 void close_and_go(void);
 void do_exit(void);
+void do_quicksave_exit(void);
 void die(const char *msg, ...);
 void window_init(void);
+#ifdef ENABLE_MOUSE
+void mouse_init(void);
+#endif
 void install_handler_for_Ctrl_C(void);
 void restore_handler_for_Ctrl_C(void);
 #ifndef NANO_TINY
@@ -466,6 +472,7 @@ void jot_error(const char *msg, ...);
 keystruct *strtosc(const char *input);
 #ifdef ENABLE_COLOR
 void parse_one_include(char *file, syntaxtype *syntax);
+void set_interface_color(int element, char *combotext);
 void grab_and_store(const char *kind, char *ptr, regexlisttype **storage);
 bool parse_syntax_commands(char *keyword, char *ptr);
 #endif
@@ -509,6 +516,7 @@ void do_tab(void);
 #ifndef NANO_TINY
 void do_indent(void);
 void do_unindent(void);
+void do_duplicate_line(void);
 #endif
 #ifdef ENABLE_COMMENT
 void do_comment(void);
@@ -532,6 +540,7 @@ ssize_t break_line(const char *textstart, ssize_t goal, bool snap_at_nl);
 size_t indent_length(const char *line);
 #endif
 #ifdef ENABLE_JUSTIFY
+void ensure_quotereg_compiled(void);
 size_t quote_length(const char *line);
 bool begpar(const linestruct *const line, int depth);
 bool inpar(const linestruct *const line);
@@ -692,3 +701,31 @@ void flip_newbuffer(void);
 #endif
 void discard_buffer(void);
 void do_cancel(void);
+
+/* Functions in lazysyntax.c. */
+#ifdef ENABLE_COLOR
+extern size_t lazy_syntax_files_loaded;
+void lazy_mark_syntax_loaded(const char *path);
+void lazy_record_include(const char *pattern);
+bool lazy_has_pending_includes(void);
+bool lazy_try_syntax_by_name(const char *name);
+bool lazy_try_direct_syntax(const char *filename);
+bool lazy_is_plain_text_filename(const char *filename);
+void lazy_load_all_includes(void);
+#endif
+
+/* Functions in lazyconfig.c. */
+extern int lazy_current_profile;
+extern int lazy_current_theme;
+extern bool lazy_config_only;
+void lazy_apply_defaults(void);
+void lazy_record_custom_bind(const char *keystr, void (*func)(void), int menu);
+void lazy_rebuild_shortcuts(void);
+bool lazy_set_profile_by_name(const char *name, bool rebuild_now);
+bool lazy_set_theme_by_name(const char *name, bool refresh_pairs);
+#ifdef ENABLE_COLOR
+void lazy_apply_theme_colors(bool refresh_pairs);
+#endif
+char *lazy_get_config_path(void);
+bool lazy_save_config(char *errbuf, size_t errlen);
+void do_lazy_config(void);

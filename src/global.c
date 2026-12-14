@@ -448,14 +448,36 @@ void add_to_sclist(int menus, const char *scstring, const int keycode,
 	/* Fill in the data. */
 	sc->menus = menus;
 	sc->func = function;
-	sc->keystr = scstring;
+	sc->keystr = copy_of(scstring);
 	sc->keycode = (keycode ? keycode : keycode_from_string(scstring));
 #ifndef NANO_TINY
 	sc->toggle = 0;
 #endif
+#ifdef ENABLE_NANORC
+	sc->expansion = NULL;
+#endif
 	sc->next = NULL;
 
 	tailsc = sc;
+}
+
+/* Free all shortcut entries so sclist can be cleanly rebuilt at runtime. */
+void reset_sclist(void)
+{
+	keystruct *sc = sclist;
+
+	while (sc != NULL) {
+		keystruct *next = sc->next;
+		free((char *)sc->keystr);
+#ifdef ENABLE_NANORC
+		free(sc->expansion);
+#endif
+		free(sc);
+		sc = next;
+	}
+
+	sclist = NULL;
+	tailsc = NULL;
 }
 
 #ifndef NANO_TINY
@@ -593,7 +615,12 @@ void shortcut_init(void)
 	 * they are best kept shorter than 56 characters, but may be longer. */
 	const char *cancel_gist = N_("Cancel the current function");
 	const char *help_gist = N_("Display this help text");
-	const char *exit_gist = N_("Close the current buffer / Exit from nano");
+	const char *exit_gist = N_("Close the current buffer / Exit from lazynano");
+	const char *lazyconfig_gist = N_("Open interactive lazynano Config Mode");
+	const char *quicksaveexit_gist = N_("Save named file and exit immediately");
+#ifndef NANO_TINY
+	const char *duplicateline_gist = N_("Duplicate the current line (or marked lines)");
+#endif
 	const char *writeout_gist =
 		N_("Write the current buffer (or the marked region) to disk");
 	const char *readfile_gist =
@@ -758,14 +785,6 @@ void shortcut_init(void)
 #endif
 #endif /* ENABLE_HELP */
 
-#ifdef HAVE_TERM_H
-	/* If Backspace is not ^H, then ^H can be used for Help. */
-	const char *bsp_string = tgetstr("kb", NULL);
-	const char *help_key = (bsp_string && *bsp_string != 0x08) ? "^H" : "^N";
-#else
-	const char *help_key = "^N";
-#endif
-
 #ifdef ENABLE_HELP
 #define WHENHELP(description)  description
 #else
@@ -845,6 +864,8 @@ void shortcut_init(void)
 			N_("Paste"), WHENHELP(paste_gist), BLANKAFTER);
 
 	if (!ISSET(RESTRICTED)) {
+		add_to_funcs(do_lazy_config, MMAIN,
+				N_("Config"), WHENHELP(lazyconfig_gist), TOGETHER);
 #ifndef NANO_TINY
 		add_to_funcs(do_execute, MMAIN,
 				N_("Execute"), WHENHELP(execute_gist), TOGETHER);
@@ -1138,7 +1159,13 @@ void shortcut_init(void)
 #endif
 
 	add_to_funcs(do_savefile, MMAIN,
-			N_("Save"), WHENHELP(savefile_gist), BLANKAFTER);
+			N_("Save"), WHENHELP(savefile_gist), TOGETHER);
+	add_to_funcs(do_quicksave_exit, MMAIN,
+			N_("Save&Quit"), WHENHELP(quicksaveexit_gist), TOGETHER);
+#ifndef NANO_TINY
+	add_to_funcs(do_duplicate_line, MMAIN,
+			N_("Dup Line"), WHENHELP(duplicateline_gist), BLANKAFTER);
+#endif
 
 #ifdef ENABLE_MULTIBUFFER
 	/* Include the new-buffer toggle only when it can actually be used. */
@@ -1239,6 +1266,19 @@ void shortcut_init(void)
 			N_("Previous Linter message"), WHENHELP(prevlint_gist), TOGETHER);
 	add_to_funcs(do_page_down, MLINTER,
 			N_("Next Linter message"), WHENHELP(nextlint_gist), TOGETHER);
+#endif
+
+	shortcut_init_keys();
+}
+
+/* Populate sclist with keybindings for the active shortcut mode. */
+void shortcut_init_keys(void)
+{
+#ifdef HAVE_TERM_H
+	const char *bsp_string = tgetstr("kb", NULL);
+	const char *help_key = (bsp_string && *bsp_string != 0x08) ? "^H" : "^N";
+#else
+	const char *help_key = "^N";
 #endif
 
 #ifdef __linux__
@@ -1594,7 +1634,13 @@ void shortcut_init(void)
 	add_to_sclist(MLINTER, "^X", 0, do_cancel);
 #endif
 	add_to_sclist(MMOST & ~MFINDINHELP, "F1", KEY_F(1), do_help);
-	add_to_sclist(MMAIN|MBROWSER|MHELP, "F2", KEY_F(2), do_exit);
+	add_to_sclist(MMAIN, "F2", KEY_F(2), do_lazy_config);
+	add_to_sclist(MMAIN, "M-2", 0, do_lazy_config);
+#ifndef NANO_TINY
+	add_to_sclist(MMAIN, "M-1", 0, do_duplicate_line);
+#endif
+	add_to_sclist(MMAIN, "M-4", 0, do_quicksave_exit);
+	add_to_sclist(MBROWSER|MHELP, "F2", KEY_F(2), do_exit);
 	add_to_sclist(MMAIN, "F3", KEY_F(3), do_writeout);
 #ifdef ENABLE_JUSTIFY
 	add_to_sclist(MMAIN, "F4", KEY_F(4), do_justify);

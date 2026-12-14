@@ -2273,8 +2273,14 @@ int write_it_out(bool exiting, bool withprompt)
 /* Write the current buffer to disk, or discard it. */
 void do_writeout(void)
 {
+	bool prompt = TRUE;
+
+#ifndef NANO_TINY
+	if (ISSET(LAZY_FASTWRITE) && openfile->filename[0] && !openfile->mark)
+		prompt = FALSE;
+#endif
 	/* If the user chose to discard the buffer, close it. */
-	if (write_it_out(FALSE, TRUE) == 2)
+	if (write_it_out(FALSE, prompt) == 2)
 		close_and_go();
 }
 
@@ -2303,7 +2309,7 @@ char *expand_leading_tilde(const char *path)
 		get_homedir();
 		tilded = copy_of(homedir);
 	} else {
-#ifdef HAVE_PWD_H
+#if defined(HAVE_PWD_H) && !defined(__ANDROID__)
 		const struct passwd *userdata;
 
 		tilded = measured_copy(path, i);
@@ -2373,7 +2379,7 @@ bool is_dir(const char *path)
 char **username_completion(const char *morsel, size_t length, size_t *num_matches)
 {
 	char **matches = NULL;
-#ifdef HAVE_PWD_H
+#if defined(HAVE_PWD_H) && !defined(__ANDROID__)
 	const struct passwd *userdata;
 
 	/* Iterate through the entries in the passwd file, and

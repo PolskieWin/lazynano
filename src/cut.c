@@ -144,6 +144,20 @@ void do_backspace(void)
 	else
 #endif
 	if (openfile->current_x > 0) {
+#ifndef NANO_TINY
+		/* When auto-close is on and cursor sits between an empty pair, delete both. */
+		if (ISSET(LAZY_AUTOCLOSE) && !openfile->mark) {
+			char prev = openfile->current->data[openfile->current_x - 1];
+			char next = openfile->current->data[openfile->current_x];
+			bool is_pair = (prev == '(' && next == ')') ||
+						   (prev == '[' && next == ']') ||
+						   (prev == '{' && next == '}') ||
+						   (prev == '"' && next == '"') ||
+						   (prev == '\'' && next == '\'');
+			if (is_pair)
+				expunge(DEL);
+		}
+#endif
 		openfile->current_x = step_left(openfile->current->data, openfile->current_x);
 		expunge(BACK);
 	} else if (openfile->current != openfile->filetop) {

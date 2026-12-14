@@ -42,6 +42,21 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <sys/random.h>
+#if defined(__ANDROID__) && defined(__ANDROID_API__) && (__ANDROID_API__ < 28)
+#include <sys/syscall.h>
+#include <unistd.h>
+static inline ssize_t lazynano_android_getrandom(void *buf, size_t len, unsigned int flags)
+{
+#ifdef SYS_getrandom
+  return syscall(SYS_getrandom, buf, len, flags);
+#else
+  (void)buf; (void)len; (void)flags;
+  return -1;
+#endif
+}
+#undef getrandom
+#define getrandom lazynano_android_getrandom
+#endif
 #include <sys/stat.h>
 #include <time.h>
 

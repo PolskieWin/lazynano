@@ -31,11 +31,7 @@
 #include <wchar.h>
 #endif
 
-#ifdef REVISION
-#define BRANDING  REVISION
-#else
-#define BRANDING  PACKAGE_STRING
-#endif
+#define BRANDING  LAZY_BRANDING
 
 static int *key_buffer = NULL;
 		/* A buffer for the keystrokes that haven't been handled yet. */

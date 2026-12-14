@@ -295,6 +295,50 @@ void handle_indent_action(undostruct *u, bool undoing, bool add_indent)
 
 	refresh_needed = TRUE;
 }
+
+/* Duplicate the current line (or all lines in the marked region) directly
+ * below, using paste_text() so undo/redo, totsize, and color stay exact. */
+void do_duplicate_line(void)
+{
+	linestruct *top, *bot, *line;
+	linestruct *was_cutbuffer = cutbuffer;
+	linestruct *was_cutbottom = cutbottom;
+	bool was_keep = keep_cutbuffer;
+	size_t orig_x = openfile->current_x;
+	linestruct *head, *tailnode;
+
+	get_range(&top, &bot);
+
+	/* Build temporary cutbuffer: leading empty line creates newline after bot. */
+	head = make_new_node(NULL);
+	head->data = copy_of("");
+	tailnode = head;
+
+	for (line = top; line != bot->next; line = line->next) {
+		linestruct *dup = make_new_node(tailnode);
+		dup->data = copy_of(line->data);
+		tailnode->next = dup;
+		tailnode = dup;
+	}
+
+	openfile->mark = NULL;
+	openfile->current = bot;
+	openfile->current_x = strlen(bot->data);
+
+	cutbuffer = head;
+	cutbottom = tailnode;
+
+	paste_text();
+
+	free_lines(cutbuffer);
+	cutbuffer = was_cutbuffer;
+	cutbottom = was_cutbottom;
+	keep_cutbuffer = was_keep;
+
+	if (orig_x <= strlen(openfile->current->data))
+		openfile->current_x = orig_x;
+	openfile->placewewant = xplustabs();
+}
 #endif /* !NANO_TINY */
 
 #ifdef ENABLE_COMMENT
@@ -1469,11 +1513,41 @@ size_t indent_length(const char *line)
 #endif
 
 #ifdef ENABLE_JUSTIFY
+static bool quotereg_compiled = FALSE;
+
+/* Lazily compile the quoting regex on first justify use instead of at startup. */
+void ensure_quotereg_compiled(void)
+{
+	int quoterc;
+
+	if (quotereg_compiled)
+		return;
+
+	if (quotestr == NULL)
+		quotestr = copy_of("^([ \t]*([!#%:;>|}]|/{2}))+");
+
+	quoterc = regcomp(&quotereg, quotestr, NANO_REG_EXTENDED);
+	if (quoterc != 0) {
+		size_t size = regerror(quoterc, &quotereg, NULL, 0);
+		char *message = nmalloc(size);
+
+		regerror(quoterc, &quotereg, message, size);
+		die(_("Bad quoting regex \"%s\": %s\n"), quotestr, message);
+	}
+
+	free(quotestr);
+	quotestr = NULL;
+	quotereg_compiled = TRUE;
+}
+
 /* Return the length of the quote part of the given line.  The "quote part"
  * of a line is the largest initial substring matching the quoting regex. */
 size_t quote_length(const char *line)
 {
 	regmatch_t matches;
+
+	ensure_quotereg_compiled();
+
 	int rc = regexec(&quotereg, line, 1, &matches, 0);
 
 	if (rc == REG_NOMATCH || matches.rm_so == (regoff_t)-1)

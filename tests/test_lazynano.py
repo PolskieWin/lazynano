@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""Automated end-to-end PTY test suite for lazynano."""
+
+import fcntl
+import os
+import pty
+import re
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.environ.get("LAZYNANO_BIN", os.path.join(REPO_DIR, "src", "lazynano"))
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\([A-Za-z0-9]|\x1b[>=<]|\x1b\][^\x07]*\x07")
+
+
+def strip_ansi(s: str) -> str:
+    return ANSI_RE.sub("", s)
+
+
+class PtySession:
+    def __init__(self, args, env=None, rows=24, cols=80):
+        self.master, slave = pty.openpty()
+        winsize = struct.pack("HHHH", rows, cols, 0, 0)
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, winsize)
+        full_env = os.environ.copy()
+        full_env["TERM"] = "xterm-256color"
+        if env:
+            full_env.update(env)
+        self.proc = subprocess.Popen(
+            [BIN] + args,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=full_env,
+            close_fds=True,
+        )
+        os.close(slave)
+        self.buf = b""
+
+    def read_some(self, timeout=0.35):
+        end = time.monotonic() + timeout
+        while True:
+            rem = end - time.monotonic()
+            if rem <= 0:
+                break
+            r, _, _ = select.select([self.master], [], [], min(rem, 0.05))
+            if r:
+                try:
+                    chunk = os.read(self.master, 4096)
+                    if not chunk:
+                        break
+                    self.buf += chunk
+                except OSError:
+                    break
+            elif self.proc.poll() is not None:
+                break
+        return self.buf.decode("utf-8", errors="replace")
+
+    def send(self, data: bytes, wait=0.12):
+        os.write(self.master, data)
+        if wait > 0:
+            self.read_some(wait)
+
+    def wait_exit(self, timeout=4.0):
+        end = time.monotonic() + timeout
+        while self.proc.poll() is None and time.monotonic() < end:
+            self.read_some(0.08)
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+            raise AssertionError(
+                f"Process did not exit within {timeout}s. Output:\n{strip_ansi(self.buf.decode('utf-8', errors='replace'))[-1000:]}"
+            )
+        self.read_some(0.05)
+        try:
+            os.close(self.master)
+        except OSError:
+            pass
+        return self.proc.returncode, self.buf.decode("utf-8", errors="replace")
+
+
+def make_clean_env(tmpdir):
+    home = os.path.join(tmpdir, "home")
+    xdg = os.path.join(tmpdir, "xdg")
+    os.makedirs(home, exist_ok=True)
+    os.makedirs(xdg, exist_ok=True)
+    return {"HOME": home, "XDG_CONFIG_HOME": xdg}, home, xdg
+
+
+def test_cli_branding_and_help():
+    v = subprocess.run([BIN, "--version"], capture_output=True, text=True, check=True)
+    assert "lazynano 1.0" in v.stdout, f"Unexpected --version: {v.stdout}"
+    assert "GNU nano 9.3" in v.stdout, f"Missing upstream credit: {v.stdout}"
+
+    h = subprocess.run([BIN, "--help"], capture_output=True, text=True, check=True)
+    assert "lazynano" in h.stdout
+    assert "lzn" in h.stdout
+    assert "--config" in h.stdout
+
+
+def test_no_welcome_banner():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        sess = PtySession([], env=env)
+        out = strip_ansi(sess.read_some(0.45))
+        assert "lazynano 1.0" in out, f"Missing lazynano titlebar: {out!r}"
+        assert "Welcome to nano" not in out, f"Welcome banner still present! {out!r}"
+        assert "For basic help, type Ctrl+G" not in out, f"Ctrl+G nag still present! {out!r}"
+        # Press Backspace at 0,0 — old nano showed "^W = Ctrl+W    M-W = Alt+W"
+        sess.send(b"\x08", wait=0.2)
+        out2 = strip_ansi(sess.read_some(0.15))
+        assert "^W = Ctrl+W" not in out2, f"Old hint banner still present! {out2!r}"
+        sess.send(b"\x18", wait=0.05)  # ^X Exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0, f"Expected exit 0, got {rc}"
+
+
+def test_classic_shortcuts_default():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        fpath = os.path.join(td, "classic.txt")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"hello classic")
+        sess.send(b"\x0f", wait=0.15)  # ^O Write Out
+        sess.send(b"\r", wait=0.15)    # Confirm filename
+        sess.send(b"\x18", wait=0.05)  # ^X Exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "hello classic\n"
+
+        # Test ^K cut + ^U paste + ^S quick save
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.3)
+        sess.send(b"\x0b")  # ^K cut line
+        sess.send(b"\x15")  # ^U paste
+        sess.send(b"\x15")  # ^U paste again
+        sess.send(b"\x13", wait=0.15)  # ^S quick save (no prompt)
+        sess.send(b"\x18", wait=0.05)  # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "hello classic\nhello classic\n"
+
+
+def test_lazy_autoclose_and_backspace_pair():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        fpath = os.path.join(td, "pairs.py")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        # Send chars one-by-one like real typing
+        for ch in [b"f", b"o", b"o", b"(", b"b", b"a", b"r", b")"]:
+            sess.send(ch, wait=0.04)
+        sess.send(b"\r", wait=0.06)
+        # Open '[' then Backspace -> should delete both '[' and ']'
+        sess.send(b"[", wait=0.05)
+        sess.send(b"\x7f", wait=0.05)
+        # Smart apostrophe inside word should NOT auto-close
+        for ch in [b"d", b"o", b"n", b"'", b"t"]:
+            sess.send(ch, wait=0.04)
+        sess.send(b"\x13", wait=0.15)  # ^S save
+        sess.send(b"\x18", wait=0.05)  # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            content = f.read()
+        assert content == "foo(bar)\ndon't\n", f"Unexpected autoclose content: {content!r}"
+
+
+def test_duplicate_line_and_undo():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        fpath = os.path.join(td, "dup.txt")
+        with open(fpath, "w") as f:
+            f.write("alpha\n")
+
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x1b1", wait=0.15)  # M-1 duplicate line
+        sess.send(b"\x13", wait=0.15)   # ^S save
+        with open(fpath) as f:
+            assert f.read() == "alpha\nalpha\n"
+        sess.send(b"\x1bu", wait=0.15)  # M-U undo
+        sess.send(b"\x13", wait=0.15)   # ^S save
+        sess.send(b"\x18", wait=0.05)   # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "alpha\n"
+
+
+def test_quicksave_exit_and_fastwrite():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        fpath = os.path.join(td, "quick.txt")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"fast!", wait=0.1)
+        sess.send(b"\x1b4", wait=0.05)  # M-4 one-key save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "fast!\n"
+
+        # Enable fastwrite in lazynanorc -> ^O saves named file with NO Enter prompt
+        cfgdir = os.path.join(xdg, "lazynano")
+        os.makedirs(cfgdir, exist_ok=True)
+        with open(os.path.join(cfgdir, "lazynanorc"), "w") as f:
+            f.write("set fastwrite\n")
+
+        fw = os.path.join(td, "fw.txt")
+        sess = PtySession([fw], env=env)
+        sess.read_some(0.35)
+        sess.send(b"instant", wait=0.1)
+        sess.send(b"\x0f", wait=0.15)  # ^O with NO Enter
+        sess.send(b"\x18", wait=0.05)  # ^X exits cleanly if already saved!
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fw) as f:
+            assert f.read() == "instant\n"
+
+
+def test_lazy_syntax_loading():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        env["LAZYNANO_DEBUG_STATS"] = "1"
+
+        # 1) Empty buffer -> 0 syntax files loaded!
+        sess = PtySession([], env=env)
+        sess.read_some(0.3)
+        sess.send(b"\x18", wait=0.05)
+        rc, out = sess.wait_exit()
+        assert rc == 0
+        m = re.search(r"syntax_files_loaded=(\d+)", out)
+        assert m and int(m.group(1)) == 0, f"Empty buffer loaded syntaxes! {out!r}"
+
+        # 2) C file -> only 1 syntax file loaded (c.nanorc)!
+        cfile = os.path.join(td, "hello.c")
+        with open(cfile, "w") as f:
+            f.write("int main(void) { return 0; }\n")
+        sess = PtySession([cfile], env=env)
+        sess.read_some(0.3)
+        sess.send(b"\x18", wait=0.05)
+        rc, out = sess.wait_exit()
+        assert rc == 0
+        m = re.search(r"syntax_files_loaded=(\d+)", out)
+        assert m and int(m.group(1)) <= 1, f"C file loaded too many syntaxes: {m.group(1) if m else out}"
+
+        # 3) Plain text file -> <= 1 syntax file loaded!
+        tfile = os.path.join(td, "notes.txt")
+        with open(tfile, "w") as f:
+            f.write("just plain text\n")
+        sess = PtySession([tfile], env=env)
+        sess.read_some(0.3)
+        sess.send(b"\x18", wait=0.05)
+        rc, out = sess.wait_exit()
+        assert rc == 0
+        m = re.search(r"syntax_files_loaded=(\d+)", out)
+        assert m and int(m.group(1)) <= 1, f"TXT file loaded too many syntaxes: {m.group(1) if m else out}"
+
+        # 4) Extensionless python script with shebang -> fallback loads cleanly
+        shfile = os.path.join(td, "myscript")
+        with open(shfile, "w") as f:
+            f.write("#!/usr/bin/env python3\nprint(1)\n")
+        sess = PtySession([shfile], env=env)
+        sess.read_some(0.3)
+        sess.send(b"\x18", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+        # 5) --listsyntaxes still lists full set
+        ls = subprocess.run([BIN, "--listsyntaxes"], env={**os.environ, **env},
+                            capture_output=True, text=True, check=True)
+        for name in ("python", "sh", "c", "json"):
+            assert name in ls.stdout, f"Missing syntax {name} in --listsyntaxes"
+
+
+def test_config_mode_standalone_and_boot_persistence():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+        assert not os.path.exists(cfgfile)
+
+        # Open standalone Config Mode
+        sess = PtySession(["--config"], env=env)
+        out = strip_ansi(sess.read_some(0.4))
+        assert "lazynano Config Mode" in out, f"Config Mode did not render: {out!r}"
+
+        # Row 0 on Tab 1 is Shortcut Profile -> press Enter to switch Classic -> Modern
+        sess.send(b"\r", wait=0.15)
+        # Press 's' to Save & Apply (must auto-create ~/.config/lazynano dir!)
+        sess.send(b"s", wait=0.2)
+        # Quit Config Mode
+        sess.send(b"q", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        assert os.path.exists(cfgfile), "Config Mode did not create lazynanorc!"
+        with open(cfgfile) as f:
+            cfg = f.read()
+        assert "set profile modern" in cfg, f"Profile not persisted: {cfg!r}"
+
+        # Fresh boot: verify Lazy Modern shortcuts (^D duplicate, ^S save, ^Q quit) work!
+        fpath = os.path.join(td, "modern_boot.txt")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"modern", wait=0.1)
+        sess.send(b"\x04", wait=0.15)  # ^D duplicate line in Modern profile
+        sess.send(b"\x13", wait=0.15)  # ^S save
+        sess.send(b"\x11", wait=0.05)  # ^Q exit in Modern profile
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "modern\nmodern\n"
+
+
+def test_config_mode_live_rebind_and_esc_cancel():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+        fpath = os.path.join(td, "rebind.txt")
+
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        # Open Config Mode live via M-2 (Termux-friendly binding)
+        sess.send(b"\x1b2", wait=0.3)
+        out = strip_ansi(sess.read_some(0.15))
+        assert "lazynano Config Mode" in out, f"M-2 did not open Config Mode: {out!r}"
+
+        # Switch to Tab 2 (Shortcuts); row 0 is Exit (^X)
+        sess.send(b"2", wait=0.15)
+        # Test Esc cancel on key capture
+        sess.send(b"\r", wait=0.12)
+        sess.send(b"\x1b", wait=0.15)  # Esc alone cancels capture
+        out_esc = strip_ansi(sess.read_some(0.1))
+        assert "cancelled" in out_esc.lower(), f"Esc did not cancel key capture: {out_esc!r}"
+
+        # Rebind Exit -> ^E
+        sess.send(b"\r", wait=0.12)
+        sess.send(b"\x05", wait=0.15)  # Ctrl+E
+
+        # Switch to Tab 3 (Toggles): toggle Auto-Save on Exit (index 5: linenumbers=0,
+        # autoindent=1, softwrap=2, autoclose=3, fastwrite=4, saveonexit=5)
+        sess.send(b"3", wait=0.12)
+        for _ in range(5):
+            sess.send(b"j", wait=0.05)
+        sess.send(b" ", wait=0.12)  # Toggle saveonexit ON
+
+        # Save & Apply and return to live editor
+        sess.send(b"s", wait=0.2)
+        sess.send(b"q", wait=0.25)
+
+        # Now in the SAME live session: type text and exit with brand-new ^E!
+        sess.send(b"live_rebind", wait=0.1)
+        sess.send(b"\x05", wait=0.05)  # ^E -> auto-saves & exits immediately!
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "live_rebind\n"
+        with open(cfgfile) as f:
+            cfg = f.read()
+        assert "bind ^E exit main" in cfg, f"Custom bind missing: {cfg!r}"
+        assert "set saveonexit" in cfg, f"Toggle missing: {cfg!r}"
+
+        # Verify persistence on next boot too!
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"!", wait=0.1)
+        sess.send(b"\x05", wait=0.05)  # ^E on next boot!
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert "!" in f.read()
+
+
+def test_config_mode_conflict_safety_and_tiny_term():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+
+        # Tiny terminal (48x16) + bind Quick Save onto ^X (conflicts with Exit!)
+        sess = PtySession(["--config"], env=env, rows=16, cols=48)
+        sess.read_some(0.35)
+        sess.send(b"2", wait=0.12)  # Shortcuts tab
+        sess.send(b"j", wait=0.08)  # Row 1: Quick Save
+        sess.send(b"\r", wait=0.12)
+        sess.send(b"\x18", wait=0.15)  # Ctrl+X -> should move Exit to ^Q safely!
+        sess.send(b"s", wait=0.2)
+        sess.send(b"\x1b", wait=0.15)  # Lone Esc exits Config Mode cleanly
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(cfgfile) as f:
+            cfg = f.read()
+        assert "bind ^X savefile main" in cfg, f"Missing savefile rebind: {cfg!r}"
+        assert "bind ^Q exit main" in cfg, f"Exit was not safely relocated on conflict: {cfg!r}"
+
+        # Launch lazynano on a file -> verify ^Q exits cleanly (not trapped!)
+        fpath = os.path.join(td, "safe.txt")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x11", wait=0.05)  # ^Q
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_f2_live_config_and_theme_cycling():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+        fpath = os.path.join(td, "theme.txt")
+
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        # Open Config Mode via F2 (xterm SS3 sequence \x1bOQ)
+        sess.send(b"\x1bOQ", wait=0.3)
+        out = strip_ansi(sess.read_some(0.15))
+        assert "lazynano Config Mode" in out, f"F2 did not open Config Mode: {out!r}"
+
+        # Move to Color Theme (row 1 on Tab 1) and cycle 6 times (full wrap -> ocean)
+        sess.send(b"j", wait=0.08)
+        for _ in range(6):
+            sess.send(b"\r", wait=0.06)
+        sess.send(b"s", wait=0.2)
+        sess.send(b"q", wait=0.2)
+        sess.send(b"\x18", wait=0.05)  # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(cfgfile) as f:
+            cfg = f.read()
+        assert "set theme ocean" in cfg, f"Theme did not persist: {cfg!r}"
+
+        # Relaunch with Ocean theme to verify clean boot with custom theme
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x18", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_termux_compact_profile_on_boot():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+
+        # Switch to Termux Compact (Classic -> Modern -> Termux = 2 presses)
+        sess = PtySession(["--config"], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\r", wait=0.1)
+        sess.send(b"\r", wait=0.1)
+        sess.send(b"s", wait=0.2)
+        sess.send(b"q", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(cfgfile) as f:
+            assert "set profile termux" in f.read()
+
+        # Boot with Termux Compact: ^D duplicates, ^/ comments, ^Q saves & quits!
+        fpath = os.path.join(td, "termux.py")
+        with open(fpath, "w") as f:
+            f.write("x = 1\n")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x04", wait=0.12)  # ^D duplicate line -> now on line 2 ("x = 1")
+        sess.send(b"\x1f", wait=0.12)  # ^/ toggle comment on line 2 -> "#x = 1"
+        sess.send(b"\x11", wait=0.05)  # ^Q one-key Save & Quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            content = f.read()
+        assert content == "x = 1\n#x = 1\n", f"Unexpected termux profile output: {content!r}"
+
+
+def test_unset_autoclose_and_bracketed_paste():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgdir = os.path.join(xdg, "lazynano")
+        os.makedirs(cfgdir, exist_ok=True)
+
+        # 1) With autoclose ON, bracketed paste must NOT double-close delimiters
+        fpath1 = os.path.join(td, "paste.txt")
+        sess = PtySession([fpath1], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x1b[200~fn(x)\x1b[201~", wait=0.15)
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath1) as f:
+            assert f.read() == "fn(x)\n"
+
+        # 2) With `unset autoclose`, typing '(' must stay single '('
+        with open(os.path.join(cfgdir, "lazynanorc"), "w") as f:
+            f.write("unset autoclose\n")
+        fpath2 = os.path.join(td, "noauto.txt")
+        sess = PtySession([fpath2], env=env)
+        sess.read_some(0.35)
+        sess.send(b"(", wait=0.08)
+        sess.send(b"\x1b4", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath2) as f:
+            assert f.read() == "(\n"
+
+
+TESTS = [
+    test_cli_branding_and_help,
+    test_no_welcome_banner,
+    test_classic_shortcuts_default,
+    test_lazy_autoclose_and_backspace_pair,
+    test_duplicate_line_and_undo,
+    test_quicksave_exit_and_fastwrite,
+    test_lazy_syntax_loading,
+    test_config_mode_standalone_and_boot_persistence,
+    test_config_mode_live_rebind_and_esc_cancel,
+    test_config_mode_conflict_safety_and_tiny_term,
+    test_f2_live_config_and_theme_cycling,
+    test_termux_compact_profile_on_boot,
+    test_unset_autoclose_and_bracketed_paste,
+]
+
+
+def main():
+    failed = 0
+    for fn in TESTS:
+        t0 = time.monotonic()
+        try:
+            fn()
+            dt = (time.monotonic() - t0) * 1000
+            print(f"PASS  {fn.__name__} ({dt:.0f} ms)")
+        except Exception as exc:
+            failed += 1
+            print(f"FAIL  {fn.__name__}: {exc}")
+    print(f"\nSummary: {len(TESTS) - failed}/{len(TESTS)} passed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

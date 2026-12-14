@@ -259,6 +259,11 @@ void finish(void)
 	display_rcfile_errors();
 #endif
 
+#ifdef ENABLE_COLOR
+	if (getenv("LAZYNANO_DEBUG_STATS") != NULL)
+		fprintf(stderr, "LAZYNANO_STATS syntax_files_loaded=%zu\n", lazy_syntax_files_loaded);
+#endif
+
 	/* Get out. */
 	exit(final_status);
 }
@@ -321,6 +326,24 @@ void do_exit(void)
 		statusbar(_("Cancelled"));
 }
 
+/* One-key save-and-exit: save named modified buffer without prompting,
+ * prompt once if nameless, or exit immediately if unmodified. */
+void do_quicksave_exit(void)
+{
+	if (!openfile->modified || ISSET(VIEW_MODE)) {
+		close_and_go();
+		return;
+	}
+
+	if (openfile->filename[0]) {
+		if (write_it_out(TRUE, FALSE) > 0)
+			close_and_go();
+	} else {
+		if (write_it_out(TRUE, TRUE) > 0)
+			close_and_go();
+	}
+}
+
 /* Save the current buffer under the given name (or "nano.<pid>" when nameless)
  * with suffix ".save".  If needed, the name is further suffixed to be unique. */
 void emergency_save(const char *filename)
@@ -328,8 +351,8 @@ void emergency_save(const char *filename)
 	char *plainname, *targetname;
 
 	if (*filename == '\0') {
-		plainname = nmalloc(28);
-		sprintf(plainname, "nano.%u", getpid());
+		plainname = nmalloc(36);
+		sprintf(plainname, "lazynano.%u", getpid());
 	} else
 		plainname = copy_of(filename);
 
@@ -486,10 +509,12 @@ void print_opt(const char *shortflag, const char *longflag, const char *descript
 	printf("%s\n", _(description));
 }
 
-/* Explain how to properly use nano and its command-line options. */
+/* Explain how to properly use lazynano and its command-line options. */
 void usage(void)
 {
-	printf(_("Usage: nano [OPTIONS] [[+LINE[,COLUMN]] FILE]...\n\n"));
+	printf(_("Usage: lazynano [OPTIONS] [[+LINE[,COLUMN]] FILE]...\n"));
+	printf(_("Short alias: lzn\n\n"));
+	print_opt("", "--config", N_("Open interactive Config Mode and exit"));
 #ifndef NANO_TINY
 	/* TRANSLATORS: The next two strings are part of the --help output.
 	 * It's best to keep its lines within 80 characters. */
@@ -647,15 +672,10 @@ void usage(void)
 	print_opt("-/", "--modernbindings", N_("Use better-known key bindings"));
 }
 
-/* Display the version number of this nano, a copyright notice, some contact
- * information, and the configuration options this nano was compiled with. */
+/* Display the version number of this lazynano and compiled options. */
 void version(void)
 {
-#ifdef REVISION
-	printf(" GNU nano from git, %s\n", REVISION);
-#else
-	printf(_(" GNU nano, version %s\n"), VERSION);
-#endif
+	printf(_(" lazynano %s (based on GNU nano %s)\n"), LAZY_VERSION, VERSION);
 #ifndef NANO_TINY
 	/* TRANSLATORS: The %s is the year of the latest release. */
 	printf(_(" (C) %s the Free Software Foundation and various contributors\n"), "2026");
@@ -1400,7 +1420,7 @@ bool changes_something(functionptrtype f)
 #ifndef NANO_TINY
 			f == chop_previous_word || f == chop_next_word ||
 			f == zap_text || f == cut_till_eof || f == do_execute ||
-			f == do_indent || f == do_unindent ||
+			f == do_indent || f == do_unindent || f == do_duplicate_line ||
 #endif
 #ifdef ENABLE_JUSTIFY
 			f == do_justify || f == do_full_justify ||
@@ -1634,8 +1654,45 @@ void process_a_keystroke(void)
 	/* If there are gathered bytes and we have a command or no other key codes
 	 * are waiting, it's time to insert these bytes into the edit buffer. */
 	if (depth > 0 && (function || waiting_keycodes() == 0)) {
-		puddle[depth] = '\0';
-		inject(puddle, depth);
+		bool handled_autoclose = FALSE;
+#ifndef NANO_TINY
+		if (ISSET(LAZY_AUTOCLOSE) && depth == 1 && !function &&
+				!openfile->mark && waiting_keycodes() == 0) {
+			char typed = puddle[0];
+			char nextch = openfile->current->data[openfile->current_x];
+			char prevch = (openfile->current_x > 0) ?
+					openfile->current->data[openfile->current_x - 1] : '\0';
+			char closer = '\0';
+
+			/* Skip over an already-present closing delimiter instead of doubling. */
+			if ((typed == ')' || typed == ']' || typed == '}' ||
+					typed == '"' || typed == '\'') && nextch == typed) {
+				openfile->current_x++;
+				openfile->placewewant = xplustabs();
+				handled_autoclose = TRUE;
+			} else {
+				if (typed == '(') closer = ')';
+				else if (typed == '[') closer = ']';
+				else if (typed == '{') closer = '}';
+				else if (typed == '"' && !isalnum((unsigned char)prevch)) closer = '"';
+				else if (typed == '\'' && !isalnum((unsigned char)prevch)) closer = '\'';
+
+				if (closer != '\0' && (nextch == '\0' || nextch == ' ' ||
+						nextch == '\t' || nextch == ')' || nextch == ']' ||
+						nextch == '}' || nextch == ',' || nextch == ';')) {
+					char pair[3] = { typed, closer, '\0' };
+					inject(pair, 2);
+					openfile->current_x--;
+					openfile->placewewant = xplustabs();
+					handled_autoclose = TRUE;
+				}
+			}
+		}
+#endif
+		if (!handled_autoclose) {
+			puddle[depth] = '\0';
+			inject(puddle, depth);
+		}
 		depth = 0;
 	}
 
@@ -1655,12 +1712,7 @@ void process_a_keystroke(void)
 		return;
 	}
 
-	if (input == '\b' && give_a_hint && openfile->current_x == 0 &&
-				openfile->current == openfile->filetop && !ISSET(NO_HELP)) {
-		statusbar(_("^W = Ctrl+W    M-W = Alt+W"));
-		give_a_hint = FALSE;
-	} else if (meta_key)
-		give_a_hint = FALSE;
+	(void)give_a_hint;
 
 #ifdef ENABLE_NANORC
 	if (function == (functionptrtype)implant) {
@@ -1737,11 +1789,8 @@ int main(int argc, char **argv)
 	int hardwrap = -2;
 		/* Becomes 0 when --nowrap and 1 when --breaklonglines is used. */
 #endif
-#ifdef ENABLE_JUSTIFY
-	int quoterc;
-		/* Whether the quoting regex was compiled successfully. */
-#endif
 	const struct option long_options[] = {
+		{"config", 0, NULL, 0xCD},
 		{"boldtext", 0, NULL, 'D'},
 #ifdef ENABLE_MULTIBUFFER
 		{"multibuffer", 0, NULL, 'F'},  /* Deprecated; remove in 2031. */
@@ -2115,6 +2164,7 @@ int main(int argc, char **argv)
 			case 'z':
 				if (!ignore_rcfiles)
 					do_rcfiles();
+				lazy_load_all_includes();
 				if (syntaxes)
 					list_syntax_names();
 				exit(0);
@@ -2127,6 +2177,9 @@ int main(int argc, char **argv)
 #ifndef NANO_TINY
 			case 0xCC:
 				SET(WHITESPACE_DISPLAY);
+				break;
+			case 0xCD:
+				lazy_config_only = TRUE;
 				break;
 			case '@':
 				SET(COLON_PARSING);
@@ -2204,9 +2257,13 @@ int main(int argc, char **argv)
 		char *alt_speller_cmdline = alt_speller;
 #endif
 
-		/* Back up the command-line flags. */
+		/* Back up the command-line flags BEFORE applying LazyNano defaults,
+		 * so `unset` in lazynanorc can override defaults while CLI flags win. */
 		unsigned flags_cmdline[sizeof(flags) / sizeof(flags[0])];
 		memcpy(flags_cmdline, flags, sizeof(flags_cmdline));
+
+		/* Apply LazyNano's built-in defaults before parsing rcfiles. */
+		lazy_apply_defaults();
 
 		/* Clear the string options, to not overwrite the specified ones. */
 #ifndef NANO_TINY
@@ -2271,8 +2328,20 @@ int main(int argc, char **argv)
 		/* Simply OR the boolean flags from rcfile and command line. */
 		for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++)
 			flags[i] |= flags_cmdline[i];
+	} else {
+		/* Even with -I, apply LazyNano's built-in defaults cleanly. */
+		unsigned flags_cmdline[sizeof(flags) / sizeof(flags[0])];
+		memcpy(flags_cmdline, flags, sizeof(flags_cmdline));
+		lazy_apply_defaults();
+		for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++)
+			flags[i] |= flags_cmdline[i];
 	}
+#else
+	lazy_apply_defaults();
 #endif /* ENABLE_NANORC */
+
+	if (ISSET(MODERN_BINDINGS) && lazy_current_profile != LAZY_PROFILE_MODERN)
+		lazy_set_profile_by_name("modern", TRUE);
 
 #ifdef ENABLE_WRAPPING
 	if (hardwrap == 0)
@@ -2339,24 +2408,14 @@ int main(int argc, char **argv)
 #endif
 
 #ifdef ENABLE_JUSTIFY
-	/* Set the default value for things that weren't specified. */
+	/* Set the default value for things that weren't specified.
+	 * Defer compiling quotereg until quote_length() is actually called. */
 	if (punct == NULL)
 		punct = copy_of("!.?");
 	if (brackets == NULL)
 		brackets = copy_of("\"')>]}");
-	if (quotestr == NULL)
-		quotestr = copy_of("^([ \t]*([!#%:;>|}]|/{2}))+");
-
-	/* Compile the quoting regex, and exit when it's invalid. */
-	quoterc = regcomp(&quotereg, quotestr, NANO_REG_EXTENDED);
-	if (quoterc != 0) {
-		size_t size = regerror(quoterc, &quotereg, NULL, 0);
-		char *message = nmalloc(size);
-
-		regerror(quoterc, &quotereg, message, size);
-		die(_("Bad quoting regex \"%s\": %s\n"), quotestr, message);
-	} else
-		free(quotestr);
+	if (quotestr != NULL)
+		ensure_quotereg_compiled();
 #endif
 
 #ifdef ENABLE_SPELLER
@@ -2509,9 +2568,18 @@ int main(int argc, char **argv)
 	typeahead(-1);
 
 #ifdef HAVE_SET_ESCDELAY
-	/* Tell ncurses to pass the Esc key quickly. */
-	set_escdelay(50);
+	/* Pass the Esc key fast for snappy navigation and Alt chords. */
+	set_escdelay(10);
 #endif
+
+	/* Standalone Config Mode (--config): run interactive config TUI and exit. */
+	if (lazy_config_only) {
+		if (!isatty(STDIN_FILENO))
+			die(_("Standard input is not a terminal\n"));
+		do_lazy_config();
+		restore_terminal();
+		exit(0);
+	}
 
 	/* Read the files mentioned on the command line into new buffers. */
 	while (optind < argc && (!openfile || read_them_all)) {
@@ -2660,18 +2728,9 @@ int main(int argc, char **argv)
 #ifdef ENABLE_NANORC
 	if (startup_problem)
 		statusline(ALERT, "%s", startup_problem);
-
-#define NOTREBOUND  first_sc_for(MMAIN, do_help) && \
-						first_sc_for(MMAIN, do_help)->keycode == 0x07
-#else
-#define NOTREBOUND  TRUE
 #endif
 
-#ifdef ENABLE_HELP
-	if (openfile->filename[0] == '\0' && openfile->totsize == 0 &&
-				openfile->next == openfile && !ISSET(NO_HELP) && NOTREBOUND)
-		statusbar(_("Welcome to nano.  For basic help, type Ctrl+G."));
-#endif
+	/* Welcome banner intentionally removed in lazynano for instant clean editing. */
 
 #ifdef ENABLE_LINENUMBERS
 	/* Set the margin to an impossible value to force re-evaluation. */

@@ -88,7 +88,7 @@ PRE_UNINSTALL = :
 POST_UNINSTALL = :
 build_triplet = @build@
 host_triplet = @host@
-bin_PROGRAMS = nano$(EXEEXT)
+bin_PROGRAMS = lazynano$(EXEEXT)
 subdir = src
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/00gnulib.m4 \
@@ -225,14 +225,15 @@ CONFIG_CLEAN_FILES =
 CONFIG_CLEAN_VPATH_FILES =
 am__installdirs = "$(DESTDIR)$(bindir)"
 PROGRAMS = $(bin_PROGRAMS)
-am_nano_OBJECTS = browser.$(OBJEXT) chars.$(OBJEXT) color.$(OBJEXT) \
+am_lazynano_OBJECTS = browser.$(OBJEXT) chars.$(OBJEXT) color.$(OBJEXT) \
 	cut.$(OBJEXT) files.$(OBJEXT) global.$(OBJEXT) help.$(OBJEXT) \
-	history.$(OBJEXT) move.$(OBJEXT) nano.$(OBJEXT) \
+	history.$(OBJEXT) lazyconfig.$(OBJEXT) lazysyntax.$(OBJEXT) \
+	move.$(OBJEXT) nano.$(OBJEXT) \
 	prompt.$(OBJEXT) rcfile.$(OBJEXT) search.$(OBJEXT) \
 	text.$(OBJEXT) utils.$(OBJEXT) winio.$(OBJEXT)
-nano_OBJECTS = $(am_nano_OBJECTS)
+lazynano_OBJECTS = $(am_lazynano_OBJECTS)
 am__DEPENDENCIES_1 =
-nano_DEPENDENCIES = $(top_builddir)/lib/libgnu.a $(am__DEPENDENCIES_1) \
+lazynano_DEPENDENCIES = $(top_builddir)/lib/libgnu.a $(am__DEPENDENCIES_1) \
 	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 AM_V_P = $(am__v_P_@AM_V@)
 am__v_P_ = $(am__v_P_@AM_DEFAULT_V@)
@@ -252,7 +253,8 @@ am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/browser.Po ./$(DEPDIR)/chars.Po \
 	./$(DEPDIR)/color.Po ./$(DEPDIR)/cut.Po ./$(DEPDIR)/files.Po \
 	./$(DEPDIR)/global.Po ./$(DEPDIR)/help.Po \
-	./$(DEPDIR)/history.Po ./$(DEPDIR)/move.Po ./$(DEPDIR)/nano.Po \
+	./$(DEPDIR)/history.Po ./$(DEPDIR)/lazyconfig.Po \
+	./$(DEPDIR)/lazysyntax.Po ./$(DEPDIR)/move.Po ./$(DEPDIR)/nano.Po \
 	./$(DEPDIR)/prompt.Po ./$(DEPDIR)/rcfile.Po \
 	./$(DEPDIR)/search.Po ./$(DEPDIR)/text.Po ./$(DEPDIR)/utils.Po \
 	./$(DEPDIR)/winio.Po
@@ -2237,7 +2239,7 @@ AM_CPPFLAGS = -DLOCALEDIR=\"$(localedir)\" -DSYSCONFDIR=\"$(sysconfdir)\" \
 CLEANFILES = revision.h
 @BUILDING_FROM_GIT_FALSE@SOMETHING = "PLAINBUILD \"from tarball\""
 @BUILDING_FROM_GIT_TRUE@SOMETHING = "REVISION \"`git describe --tags 2>/dev/null`\""
-nano_SOURCES = \
+lazynano_SOURCES = \
 		definitions.h \
 		prototypes.h \
 		browser.c \
@@ -2248,6 +2250,8 @@ nano_SOURCES = \
 		global.c \
 		help.c \
 		history.c \
+		lazyconfig.c \
+		lazysyntax.c \
 		move.c \
 		nano.c \
 		prompt.c \
@@ -2257,7 +2261,7 @@ nano_SOURCES = \
 		utils.c \
 		winio.c
 
-nano_LDADD = $(top_builddir)/lib/libgnu.a @LIBINTL@ \
+lazynano_LDADD = $(top_builddir)/lib/libgnu.a @LIBINTL@ \
 		$(GETRANDOM_LIB) $(CLOCK_TIME_LIB) $(LIBTHREAD)
 
 all: all-am
@@ -2336,9 +2340,9 @@ uninstall-binPROGRAMS:
 clean-binPROGRAMS:
 	-test -z "$(bin_PROGRAMS)" || rm -f $(bin_PROGRAMS)
 
-nano$(EXEEXT): $(nano_OBJECTS) $(nano_DEPENDENCIES) $(EXTRA_nano_DEPENDENCIES) 
-	@rm -f nano$(EXEEXT)
-	$(AM_V_CCLD)$(LINK) $(nano_OBJECTS) $(nano_LDADD) $(LIBS)
+lazynano$(EXEEXT): $(lazynano_OBJECTS) $(lazynano_DEPENDENCIES) $(EXTRA_lazynano_DEPENDENCIES) 
+	@rm -f lazynano$(EXEEXT)
+	$(AM_V_CCLD)$(LINK) $(lazynano_OBJECTS) $(lazynano_LDADD) $(LIBS)
 
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
@@ -2354,6 +2358,8 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/global.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/help.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/history.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazyconfig.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/lazysyntax.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/move.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/nano.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/prompt.Po@am__quote@ # am--include-marker
@@ -2638,9 +2644,9 @@ revision.h: FORCE
 FORCE:
 
 install-exec-hook:
-	cd $(DESTDIR)$(bindir) && rm -f rnano && $(LN_S) nano rnano
+	cd $(DESTDIR)$(bindir) && rm -f lzn && $(LN_S) lazynano lzn
 uninstall-hook:
-	cd $(DESTDIR)$(bindir) && rm -f rnano
+	cd $(DESTDIR)$(bindir) && rm -f lzn
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.

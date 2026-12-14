@@ -72,6 +72,7 @@ void set_interface_colorpairs(void)
 		}
 
 		free(color_combo[index]);
+		color_combo[index] = NULL;
 	}
 
 	if (rescind_colors) {
@@ -137,9 +138,16 @@ bool found_in_list(regexlisttype *head, const char *shibboleth)
 void find_and_prime_applicable_syntax(void)
 {
 	syntaxtype *sntx = NULL;
+	bool tried_full_scan = FALSE;
 
-	/* If the rcfiles were not read, or contained no syntaxes, get out. */
-	if (syntaxes == NULL)
+	/* If no syntaxes exist and no deferred includes are queued, get out. */
+	if (syntaxes == NULL && !lazy_has_pending_includes())
+		return;
+
+	/* Fast path: empty unnamed buffer with no explicit syntax override needs
+	 * zero syntax files opened at startup. */
+	if (syntaxstr == NULL && !inhelp && openfile->filename[0] == '\0' &&
+			openfile->filetop->data[0] == '\0')
 		return;
 
 	/* If we specified a syntax-override string, use it. */
@@ -148,31 +156,64 @@ void find_and_prime_applicable_syntax(void)
 		if (strcmp(syntaxstr, "none") == 0)
 			return;
 
+		lazy_try_syntax_by_name(syntaxstr);
+
 		for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
 			if (strcmp(sntx->name, syntaxstr) == 0)
 				break;
+
+		if (sntx == NULL && lazy_has_pending_includes()) {
+			lazy_load_all_includes();
+			tried_full_scan = TRUE;
+			for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
+				if (strcmp(sntx->name, syntaxstr) == 0)
+					break;
+		}
 
 		if (sntx == NULL && !inhelp)
 			statusline(ALERT, _("Unknown syntax name: %s"), syntaxstr);
 	}
 
-	/* If no syntax-override string was specified, or it didn't match,
-	 * try finding a syntax based on the filename (extension). */
-	if (sntx == NULL && !inhelp) {
+	/* Stage 1 (Lazy direct probe): probe only the matching syntax file first. */
+	if (sntx == NULL && !inhelp && openfile->filename[0] != '\0') {
 		char *fullname = get_full_path(openfile->filename);
 
 		if (fullname == NULL)
 			fullname = mallocstrcpy(fullname, openfile->filename);
 
+		if (lazy_has_pending_includes())
+			lazy_try_direct_syntax(fullname);
+
 		for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
 			if (found_in_list(sntx->extensions, fullname))
 				break;
+
+		/* Plain text files (.txt/.log/.csv) without shebang skip scanning all 40 syntaxes. */
+		if (sntx == NULL && lazy_is_plain_text_filename(fullname) &&
+				strncmp(openfile->filetop->data, "#!", 2) != 0 &&
+				strncmp(openfile->filetop->data, "<?", 2) != 0) {
+			lazy_try_syntax_by_name("default");
+			tried_full_scan = TRUE;
+		}
+
+		/* Stage 2 (Lazy fallback): only scan remaining globs if direct probe missed. */
+		if (sntx == NULL && !tried_full_scan && lazy_has_pending_includes()) {
+			lazy_load_all_includes();
+			tried_full_scan = TRUE;
+			for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
+				if (found_in_list(sntx->extensions, fullname))
+					break;
+		}
 
 		free(fullname);
 	}
 
 	/* If the filename didn't match anything, try the first line. */
-	if (sntx == NULL && !inhelp) {
+	if (sntx == NULL && !inhelp && openfile->filetop->data[0] != '\0') {
+		if (!tried_full_scan && lazy_has_pending_includes()) {
+			lazy_load_all_includes();
+			tried_full_scan = TRUE;
+		}
 		for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
 			if (found_in_list(sntx->headers, openfile->filetop->data))
 				break;

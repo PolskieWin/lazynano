@@ -137,8 +137,29 @@
 #define MAXCHARLEN  1
 #endif
 
+/* lazynano version and branding. */
+#define LAZY_VERSION  "1.0"
+#define LAZY_BRANDING  "lazynano " LAZY_VERSION
+
+/* Shortcut profiles and color themes for lazynano Config Mode. */
+enum {
+	LAZY_PROFILE_CLASSIC = 0,
+	LAZY_PROFILE_MODERN,
+	LAZY_PROFILE_TERMUX,
+	LAZY_PROFILE_COUNT
+};
+
+enum {
+	LAZY_THEME_DEFAULT = 0,
+	LAZY_THEME_OCEAN,
+	LAZY_THEME_FOREST,
+	LAZY_THEME_AMBER,
+	LAZY_THEME_MONO,
+	LAZY_THEME_COUNT
+};
+
 /* The default width of a tab in spaces. */
-#define WIDTH_OF_TAB  8
+#define WIDTH_OF_TAB  4
 
 /* The default number of columns from end of line where wrapping occurs. */
 #define COLUMNS_FROM_EOL  8
@@ -377,7 +398,9 @@ enum {
 	EMPTY_LINE,
 	INDICATOR,
 	STATEFLAGS,
-	MINIBAR
+	MINIBAR,
+	LAZY_AUTOCLOSE,
+	LAZY_FASTWRITE
 };
 
 /* Structure types. */

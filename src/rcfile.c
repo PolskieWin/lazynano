@@ -32,8 +32,8 @@
 #include <unistd.h>
 
 #ifndef RCFILE_NAME
-#define HOME_RC_NAME  ".nanorc"
-#define RCFILE_NAME  "nanorc"
+#define HOME_RC_NAME  ".lazynanorc"
+#define RCFILE_NAME  "lazynanorc"
 #else
 #define HOME_RC_NAME  RCFILE_NAME
 #endif
@@ -95,7 +95,11 @@ static const rcoption rcopts[] = {
 	{"afterends", AFTER_ENDS},
 	{"allow_insecure_backup", INSECURE_BACKUP},
 	{"atblanks", AT_BLANKS},
+	{"autoclose", LAZY_AUTOCLOSE},
 	{"autoindent", AUTOINDENT},
+	{"fastwrite", LAZY_FASTWRITE},
+	{"profile", 0},
+	{"theme", 0},
 	{"backup", MAKE_BACKUP},
 	{"backupdir", 0},
 	{"bookstyle", BOOKSTYLE},
@@ -228,6 +232,14 @@ keystruct *strtosc(const char *input)
 #endif
 	else if (!strcmp(input, "exit"))
 		s->func = do_exit;
+	else if (!strcmp(input, "quicksaveexit"))
+		s->func = do_quicksave_exit;
+	else if (!strcmp(input, "lazyconfig") || !strcmp(input, "config"))
+		s->func = do_lazy_config;
+#ifndef NANO_TINY
+	else if (!strcmp(input, "duplicateline"))
+		s->func = do_duplicate_line;
+#endif
 	else if (!strcmp(input, "discardbuffer"))
 		s->func = discard_buffer;
 	else if (!strcmp(input, "writeout"))
@@ -875,6 +887,8 @@ void parse_binding(char *ptr, bool dobind)
 	/* Add the new shortcut at the start of the list. */
 	newsc->next = sclist;
 	sclist = newsc;
+
+	lazy_record_custom_bind(keycopy, newsc->func, menu);
 }
 
 /* Verify that the given file exists, is not a folder nor a device. */
@@ -960,12 +974,10 @@ void parse_one_include(char *file, syntaxtype *syntax)
 	lineno = was_lineno;
 }
 
-/* Expand globs in the passed name, and parse the resultant files. */
+/* Record an include glob pattern for on-demand lazy syntax loading. */
 void parse_includes(char *ptr)
 {
-	char *pattern, *expanded;
-	glob_t files;
-	int result;
+	char *pattern;
 
 	check_for_nonempty_syntax();
 
@@ -979,20 +991,7 @@ void parse_includes(char *ptr)
 		return;
 	}
 
-	/* Expand a tilde first, then try to match the globbing pattern. */
-	expanded = expand_leading_tilde(pattern);
-	result = glob(expanded, GLOB_ERR|GLOB_NOCHECK, NULL, &files);
-
-	/* If there are matches, process each of them.  Otherwise, only
-	 * report an error if it's something other than zero matches. */
-	if (result == 0) {
-		for (size_t i = 0; i < files.gl_pathc; ++i)
-			parse_one_include(files.gl_pathv[i], NULL);
-	} else if (result != GLOB_NOMATCH)
-		jot_error(N_("Error expanding %s: %s"), pattern, strerror(errno));
-
-	globfree(&files);
-	free(expanded);
+	lazy_record_include(pattern);
 }
 
 /* Return the index of the color that is closest to the given RGB levels,
@@ -1364,8 +1363,8 @@ static void check_vitals_mapped(void)
 				if (first_sc_for(inmenus[v], f->func) == NULL) {
 					jot_error(N_("No key is bound to function '%s' in menu '%s'. "
 								" Exiting.\n"), f->tag, menu_to_name(inmenus[v]));
-					die(_("If needed, use nano with the -I option "
-								"to adjust your nanorc settings.\n"));
+					die(_("If needed, use lazynano with the -I option "
+								"to adjust your lazynanorc settings.\n"));
 				} else
 					break;
 			}
@@ -1429,6 +1428,19 @@ void parse_rcfile(FILE *rcstream, bool just_syntax, bool intros_only)
 			for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
 				if (!strcmp(sntx->name, syntaxname))
 					break;
+
+			if (sntx == NULL && lazy_has_pending_includes()) {
+				lazy_try_syntax_by_name(syntaxname);
+				for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
+					if (!strcmp(sntx->name, syntaxname))
+						break;
+				if (sntx == NULL) {
+					lazy_load_all_includes();
+					for (sntx = syntaxes; sntx != NULL; sntx = sntx->next)
+						if (!strcmp(sntx->name, syntaxname))
+							break;
+				}
+			}
 
 			if (sntx == NULL) {
 				jot_error(N_("Could not find syntax \"%s\" to extend"), syntaxname);
@@ -1579,6 +1591,16 @@ void parse_rcfile(FILE *rcstream, bool just_syntax, bool intros_only)
 			continue;
 		}
 #endif
+		if (strcmp(option, "profile") == 0) {
+			if (!lazy_set_profile_by_name(argument, TRUE))
+				jot_error(N_("Unknown profile \"%s\""), argument);
+			continue;
+		} else if (strcmp(option, "theme") == 0) {
+			if (!lazy_set_theme_by_name(argument, FALSE))
+				jot_error(N_("Unknown theme \"%s\""), argument);
+			continue;
+		}
+
 #ifdef ENABLE_COLOR
 		if (strcmp(option, "titlecolor") == 0)
 			set_interface_color(TITLE_BAR, argument);
@@ -1726,17 +1748,17 @@ void do_rcfiles(void)
 	} else {
 		const char *xdgconfdir;
 
-		if (have_nanorc(SYSCONFDIR, "/nanorc"))
+		if (have_nanorc(SYSCONFDIR, "/lazynanorc") ||
+					have_nanorc(SYSCONFDIR, "/nanorc"))
 			parse_one_nanorc();
 
 		get_homedir();
 		xdgconfdir = getenv("XDG_CONFIG_HOME");
 
-		/* Now try to find a nanorc file in the user's home directory or in the
-		 * XDG configuration directories, and process the first one found. */
-		if (have_nanorc(homedir, "/" HOME_RC_NAME) ||
-					have_nanorc(xdgconfdir, "/nano/" RCFILE_NAME) ||
-					have_nanorc(homedir, "/.config/nano/" RCFILE_NAME))
+		/* Look for user's lazynanorc in XDG config dir, ~/.config/lazynano, or ~/.lazynanorc. */
+		if (have_nanorc(xdgconfdir, "/lazynano/" RCFILE_NAME) ||
+					have_nanorc(homedir, "/.config/lazynano/" RCFILE_NAME) ||
+					have_nanorc(homedir, "/" HOME_RC_NAME))
 			parse_one_nanorc();
 		else if (homedir == NULL && xdgconfdir == NULL)
 			jot_error(N_("I can't find my home directory!  Wah!"));
