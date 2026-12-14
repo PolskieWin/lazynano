@@ -31,6 +31,8 @@
 
 static bool defaults_allowed = FALSE;
 		/* Whether ncurses accepts -1 to mean "default color". */
+short lazy_editor_bg = THE_DEFAULT;
+		/* Active background color of the editor canvas (for seamless syntax bg). */
 
 /* Initialize the color pairs for nano's interface. */
 void set_interface_colorpairs(void)
@@ -39,6 +41,7 @@ void set_interface_colorpairs(void)
 	/* Ask ncurses to allow -1 to mean "default color". */
 	defaults_allowed = (use_default_colors() == OK);
 #endif
+	lazy_editor_bg = THE_DEFAULT;
 
 	/* Initialize the color pairs for nano's interface elements. */
 	for (size_t index = 0; index < NUMBER_OF_ELEMENTS; index++) {
@@ -51,11 +54,13 @@ void set_interface_colorpairs(void)
 				if (combo->bg == THE_DEFAULT)
 					combo->bg = COLOR_BLACK;
 			}
+			if (index == EDITOR_CANVAS)
+				lazy_editor_bg = combo->bg;
 			init_pair(index + 1, combo->fg, combo->bg);
 			interface_color_pair[index] = COLOR_PAIR(index + 1) | combo->attributes;
 			rescind_colors = FALSE;
 		} else {
-			if (index == FUNCTION_TAG || index == SCROLL_BAR)
+			if (index == FUNCTION_TAG || index == SCROLL_BAR || index == EDITOR_CANVAS)
 				interface_color_pair[index] = A_NORMAL;
 			else if (index == GUIDE_STRIPE)
 				interface_color_pair[index] = A_REVERSE;
@@ -115,7 +120,9 @@ void prepare_palette(void)
 	/* For each unique pair number, tell ncurses the combination of colors. */
 	for (colortype *ink = openfile->syntax->color; ink != NULL; ink = ink->next)
 		if (ink->pairnum > number) {
-			init_pair(ink->pairnum, ink->fg, ink->bg);
+			short bg = (ink->bg == THE_DEFAULT && lazy_editor_bg != THE_DEFAULT) ?
+					lazy_editor_bg : ink->bg;
+			init_pair(ink->pairnum, ink->fg, bg);
 			number = ink->pairnum;
 		}
 

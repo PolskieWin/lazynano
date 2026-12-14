@@ -1,6 +1,7 @@
 /**************************************************************************
  *   lazyconfig.c  --  Interactive Config Mode, shortcut profiles,        *
- *                     themes, and boot-persistent lazynanorc manager.    *
+ *                     coding themes, custom .theme loader, and           *
+ *                     boot-persistent lazynanorc manager.                *
  *                                                                        *
  *   Copyright (C) 2026 lazynano contributors                             *
  *   Licensed under the GNU General Public License, version 3 or later.   *
@@ -20,7 +21,9 @@
 /* Active profile and theme state. */
 int lazy_current_profile = LAZY_PROFILE_CLASSIC;
 int lazy_current_theme = LAZY_THEME_DEFAULT;
+char lazy_custom_theme_name[64] = "";
 bool lazy_config_only = FALSE;
+bool lazy_plugins_only = FALSE;
 
 static const char *profile_names[LAZY_PROFILE_COUNT] = {
 	"classic",
@@ -29,26 +32,106 @@ static const char *profile_names[LAZY_PROFILE_COUNT] = {
 };
 
 static const char *profile_labels[LAZY_PROFILE_COUNT] = {
-	"Classic Nano (^O/^X/^W/^K/^U)",
-	"Lazy Modern  (^S/^Q/^F/^Z/^X/^C/^V)",
-	"Termux Compact (^S/^Q Save+Quit/^F/^Z/^D)"
+	"Classic Nano   (^O/^X/^W/^K/^U, ^Z Config, ^S Plugins)",
+	"Lazy Modern    (^S Save, ^Q Quit, ^F Find, ^Z Undo)",
+	"Termux Compact (^S Save, ^Q Save+Quit, ^F Find, ^D Dup)"
 };
 
-static const char *theme_names[LAZY_THEME_COUNT] = {
-	"default",
-	"ocean",
-	"forest",
-	"amber",
-	"mono"
+typedef struct lazy_theme_spec {
+	const char *name;
+	const char *label;
+	const char *editor;
+	const char *title;
+	const char *number;
+	const char *status;
+	const char *key;
+	const char *func;
+	const char *selected;
+	const char *error;
+} lazy_theme_spec;
+
+static const lazy_theme_spec builtin_themes[LAZY_THEME_BUILTIN_COUNT] = {
+	{
+		"default", "Default          (native terminal background)",
+		NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	},
+	{
+		"darkblue", "Dark Blue        (midnight navy coding theme)",
+		"#EEF,#013", "bold,#FFF,#026", "#6AF,#013", "bold,#012,#5CF",
+		"bold,#5DF,#013", "#CDF,#013", "#012,#6CF", "bold,#FFF,#B22"
+	},
+	{
+		"tokyonight", "Tokyo Night      (deep indigo & electric blue)",
+		"#CDE,#112", "bold,#FFF,#236", "#569,#112", "bold,#112,#7AF",
+		"bold,#7CF,#112", "#ABC,#112", "#FFF,#347", "bold,#FFF,#D45"
+	},
+	{
+		"dracula", "Dracula          (dark purple, pink & mint)",
+		"#FFE,#223", "bold,#FFF,#548", "#77A,#223", "bold,#223,#B8F",
+		"bold,#5F9,#223", "#EDE,#223", "#223,#F7C", "bold,#FFF,#F44"
+	},
+	{
+		"catppuccin", "Catppuccin Mocha (soft pastel dark espresso)",
+		"#DEF,#112", "bold,#112,#8BF", "#779,#112", "bold,#112,#CBF",
+		"bold,#8ED,#112", "#CDE,#112", "#112,#FBE", "bold,#112,#F78"
+	},
+	{
+		"nord", "Nord             (arctic polar night & frost)",
+		"#EFF,#234", "bold,#EFF,#468", "#678,#234", "bold,#234,#8CD",
+		"bold,#8DD,#234", "#DDE,#234", "#234,#8BC", "bold,#FFF,#B56"
+	},
+	{
+		"gruvbox", "Gruvbox Dark     (retro warm charcoal & amber)",
+		"#FEB,#222", "bold,#222,#D82", "#876,#222", "bold,#222,#FA3",
+		"bold,#FB3,#222", "#DDA,#222", "#222,#B94", "bold,#FFF,#C22"
+	},
+	{
+		"onedark", "One Dark         (VSCode / Atom dark slate)",
+		"#CDE,#222", "bold,#FFF,#258", "#678,#222", "bold,#222,#6AF",
+		"bold,#6BF,#222", "#BBC,#222", "#FFF,#357", "bold,#FFF,#D56"
+	},
+	{
+		"monokai", "Monokai Pro      (obsidian, rose & acid lime)",
+		"#FFE,#222", "bold,#FFF,#D26", "#776,#222", "bold,#222,#AD3",
+		"bold,#AE3,#222", "#EEE,#222", "#222,#FD6", "bold,#FFF,#F25"
+	},
+	{
+		"solarized", "Solarized Dark   (deep teal-navy & warm gold)",
+		"#CCD,#022", "bold,#EFF,#166", "#577,#022", "bold,#022,#2AA",
+		"bold,#CA2,#022", "#ABB,#022", "#022,#29D", "bold,#FFF,#C32"
+	},
+	{
+		"githubdark", "GitHub Dark      (deep carbon & GitHub blue)",
+		"#EEF,#111", "bold,#FFF,#148", "#678,#111", "bold,#111,#5AF",
+		"bold,#6BF,#111", "#BCD,#111", "#FFF,#247", "bold,#FFF,#D33"
+	},
+	{
+		"everforest", "Everforest       (calm deep forest & sage)",
+		"#EDD,#222", "bold,#222,#7B7", "#787,#222", "bold,#222,#9C8",
+		"bold,#AC7,#222", "#DCC,#222", "#222,#8B8", "bold,#FFF,#D66"
+	},
 };
 
-static const char *theme_labels[LAZY_THEME_COUNT] = {
-	"Default  (clean terminal colors)",
-	"Ocean    (cyan & deep blue)",
-	"Forest   (emerald green accent)",
-	"Amber    (warm gold accent)",
-	"Mono     (minimal monochrome)"
-};
+const char *lazy_builtin_theme_name(int idx)
+{
+	if (idx < 0 || idx >= LAZY_THEME_BUILTIN_COUNT)
+		return "default";
+	return builtin_themes[idx].name;
+}
+
+const char *lazy_builtin_theme_label(int idx)
+{
+	if (idx < 0 || idx >= LAZY_THEME_BUILTIN_COUNT)
+		return builtin_themes[0].label;
+	return builtin_themes[idx].label;
+}
+
+const char *lazy_get_active_theme_name(void)
+{
+	if (lazy_custom_theme_name[0] != '\0')
+		return lazy_custom_theme_name;
+	return lazy_builtin_theme_name(lazy_current_theme);
+}
 
 typedef struct lazy_action_entry {
 	const char *rc_name;
@@ -63,7 +146,9 @@ typedef struct lazy_action_entry {
 
 static lazy_action_entry lazy_actions[] = {
 	{"exit",          "Exit / Close Buffer",  do_exit,              MMAIN, "^X",  "^Q",  "^X",  ""},
-	{"savefile",      "Quick Save",           do_savefile,          MMAIN, "^S",  "^S",  "^S",  ""},
+	{"lazyconfig",    "Config Mode",          do_lazy_config,       MMAIN, "^Z",  "F2",  "F2",  ""},
+	{"lazyplugins",   "Plugins & Themes",     do_lazy_plugins,      MMAIN, "^S",  "M-5", "M-5", ""},
+	{"savefile",      "Quick Save",           do_savefile,          MMAIN, "M-5", "^S",  "^S",  ""},
 	{"writeout",      "Write Out (Save As)",  do_writeout,          MMAIN, "^O",  "^W",  "^O",  ""},
 	{"quicksaveexit", "Save & Quit (1-key)",  do_quicksave_exit,    MMAIN, "M-4", "M-4", "^Q",  ""},
 	{"whereis",       "Find / Search",        do_search_forward,    MMAIN, "^W",  "^F",  "^F",  ""},
@@ -86,7 +171,6 @@ static lazy_action_entry lazy_actions[] = {
 #ifdef ENABLE_HELP
 	{"help",          "Help Viewer",          do_help,              MMAIN, "^G",  "F1",  "^G",  ""},
 #endif
-	{"lazyconfig",    "Config Mode",          do_lazy_config,       MMAIN, "F2",  "F2",  "F2",  ""},
 };
 
 #define LAZY_ACTION_COUNT (sizeof(lazy_actions) / sizeof(lazy_actions[0]))
@@ -101,38 +185,38 @@ typedef struct lazy_toggle_entry {
 
 static const lazy_toggle_entry lazy_toggles[] = {
 #ifdef ENABLE_LINENUMBERS
-	{"linenumbers",   "Line Numbers",         "Show line numbers in left gutter",              LINE_NUMBERS,   TRUE},
+	{"linenumbers",   "Line Numbers",         "Show line numbers in left gutter",              LINE_NUMBERS,    TRUE},
 #endif
 #ifndef NANO_TINY
-	{"autoindent",    "Auto-Indent",          "Match indentation on new lines",                AUTOINDENT,     TRUE},
-	{"softwrap",      "Soft Wrap",            "Wrap long lines visually without breaking",     SOFTWRAP,       TRUE},
-	{"autoclose",     "Auto-Close Pairs",     "Auto-close () [] {} \"\" '' while typing",      LAZY_AUTOCLOSE, TRUE},
-	{"fastwrite",     "Fast WriteOut",        "Save named files via WriteOut without prompt",  LAZY_FASTWRITE, FALSE},
+	{"freecursor",    "Free Cursor Move",     "Move cursor freely even before typing",         LAZY_FREECURSOR, TRUE},
+	{"autoindent",    "Auto-Indent",          "Match indentation on new lines",                AUTOINDENT,      TRUE},
+	{"softwrap",      "Soft Wrap",            "Wrap long lines visually without breaking",     SOFTWRAP,        TRUE},
+	{"autoclose",     "Auto-Close Pairs",     "Auto-close () [] {} \"\" '' while typing",      LAZY_AUTOCLOSE,  TRUE},
+	{"fastwrite",     "Fast WriteOut",        "Save named files via WriteOut without prompt",  LAZY_FASTWRITE,  FALSE},
 #endif
-	{"saveonexit",    "Auto-Save on Exit",    "Save modified named files on Exit, no prompt",  SAVE_ON_EXIT,   FALSE},
-	{"nohelp",        "Hide Bottom Help Bar", "Hide 2-row shortcut bar for more edit space",   NO_HELP,        FALSE},
+	{"saveonexit",    "Auto-Save on Exit",    "Save modified named files on Exit, no prompt",  SAVE_ON_EXIT,    FALSE},
+	{"nohelp",        "Hide Bottom Help Bar", "Hide 2-row shortcut bar for more edit space",   NO_HELP,         FALSE},
 #ifndef NANO_TINY
-	{"smarthome",     "Smart Home Key",       "Jump between first non-blank and column 0",     SMART_HOME,     TRUE},
+	{"smarthome",     "Smart Home Key",       "Jump between first non-blank and column 0",     SMART_HOME,      TRUE},
 #endif
 #ifdef ENABLE_MOUSE
-	{"mouse",         "Mouse Support",        "Click to place cursor & scroll with wheel",     USE_MOUSE,      TRUE},
+	{"mouse",         "Mouse Support",        "Click to place cursor & scroll with wheel",     USE_MOUSE,       TRUE},
 #endif
 #ifndef NANO_TINY
-	{"tabstospaces",  "Tabs to Spaces",       "Insert spaces instead of literal tab chars",    TABS_TO_SPACES, FALSE},
+	{"tabstospaces",  "Tabs to Spaces",       "Insert spaces instead of literal tab chars",    TABS_TO_SPACES,  FALSE},
 #endif
-	{"constantshow",  "Constant Cursor Pos",  "Always show line/col in status bar",            CONSTANT_SHOW,  FALSE},
+	{"constantshow",  "Constant Cursor Pos",  "Always show line/col in status bar",            CONSTANT_SHOW,   FALSE},
 #ifndef NANO_TINY
-	{"minibar",       "Compact Minibar",      "Merge title & status info into bottom bar",     MINIBAR,        FALSE},
+	{"minibar",       "Compact Minibar",      "Merge title & status info into bottom bar",     MINIBAR,         FALSE},
 #endif
 #ifdef ENABLED_WRAPORJUSTIFY
-	{"trimblanks",    "Trim Trailing Blanks", "Remove trailing spaces when wrapping",          TRIM_BLANKS,    FALSE},
+	{"trimblanks",    "Trim Trailing Blanks", "Remove trailing spaces when wrapping",          TRIM_BLANKS,     FALSE},
 #endif
-	{"casesensitive", "Case-Sensitive Find",  "Make search match letter case by default",      CASE_SENSITIVE, FALSE},
+	{"casesensitive", "Case-Sensitive Find",  "Make search match letter case by default",      CASE_SENSITIVE,  FALSE},
 };
 
 #define LAZY_TOGGLE_COUNT (sizeof(lazy_toggles) / sizeof(lazy_toggles[0]))
 
-/* Return the default key string for an action under the active profile. */
 static const char *profile_key_for_action(size_t idx)
 {
 	if (lazy_current_profile == LAZY_PROFILE_MODERN)
@@ -142,7 +226,6 @@ static const char *profile_key_for_action(size_t idx)
 	return lazy_actions[idx].classic_key;
 }
 
-/* Return the effective key string (custom override or profile default). */
 static const char *effective_key_for_action(size_t idx)
 {
 	if (lazy_actions[idx].custom_key[0] != '\0')
@@ -179,7 +262,7 @@ void lazy_record_custom_bind(const char *keystr, void (*func)(void), int menu)
 	}
 }
 
-/* Apply a single MMAIN binding to sclist cleanly (replacing conflicting MMAIN key). */
+/* Apply a single MMAIN binding to sclist cleanly (replacing conflicting key). */
 static void lazy_bind_in_sclist(const char *keystr, void (*func)(void), int menus)
 {
 	int keycode;
@@ -192,7 +275,6 @@ static void lazy_bind_in_sclist(const char *keystr, void (*func)(void), int menu
 	if (keycode < 0 || keycode == ESC_CODE)
 		return;
 
-	/* Clear existing MMAIN bindings on this exact keycode & meta-ness. */
 	for (keystruct *s = sclist; s != NULL; s = s->next) {
 		bool s_is_meta = (s->keystr && strncmp(s->keystr, "M-", 2) == 0);
 		bool k_is_meta = (strncmp(keystr, "M-", 2) == 0);
@@ -216,7 +298,7 @@ static void lazy_bind_in_sclist(const char *keystr, void (*func)(void), int menu
 	sclist = newsc;
 }
 
-/* Rebuild sclist cleanly from active profile + custom overrides. */
+/* Rebuild sclist cleanly from active profile + custom overrides + plugin binds. */
 void lazy_rebuild_shortcuts(void)
 {
 	if (lazy_current_profile == LAZY_PROFILE_MODERN)
@@ -230,7 +312,6 @@ void lazy_rebuild_shortcuts(void)
 	reset_sclist();
 	shortcut_init_keys();
 
-	/* Apply profile-specific bindings (Termux & Modern extras) + all custom overrides. */
 	for (size_t i = 0; i < LAZY_ACTION_COUNT; i++) {
 		const char *key = effective_key_for_action(i);
 		const char *base_key = lazy_actions[i].classic_key;
@@ -238,7 +319,6 @@ void lazy_rebuild_shortcuts(void)
 		if (lazy_current_profile != LAZY_PROFILE_CLASSIC ||
 				lazy_actions[i].custom_key[0] != '\0' ||
 				strcmp(key, base_key) != 0) {
-			/* Remove old primary MMAIN binding for this function when user customized it. */
 			if (lazy_actions[i].custom_key[0] != '\0') {
 				for (keystruct *s = sclist; s != NULL; s = s->next) {
 					if ((s->menus & MMAIN) && s->func == lazy_actions[i].func)
@@ -248,6 +328,9 @@ void lazy_rebuild_shortcuts(void)
 			lazy_bind_in_sclist(key, lazy_actions[i].func, lazy_actions[i].menus);
 		}
 	}
+
+	/* Re-apply enabled user plugin shortcuts on top. */
+	lazy_plugins_apply_keybinds();
 
 	/* Safety guarantee: do_exit MUST always have a binding in MMAIN. */
 	if (first_sc_for(MMAIN, do_exit) == NULL)
@@ -270,94 +353,18 @@ bool lazy_set_profile_by_name(const char *name, bool rebuild_now)
 	return FALSE;
 }
 
-#ifdef ENABLE_COLOR
-static void lazy_set_color_str(int element, const char *spec)
+/* Resolve the lazynano config directory (~/.config/lazynano or $XDG_CONFIG_HOME/lazynano). */
+char *lazy_get_config_dir(void)
 {
-	char *dup = copy_of(spec);
-	set_interface_color(element, dup);
-	free(dup);
-}
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	if (xdg && xdg[0] != '\0')
+		return concatenate(xdg, "/lazynano");
 
-void lazy_apply_theme_colors(bool refresh_pairs)
-{
-	for (int i = 0; i < NUMBER_OF_ELEMENTS; i++) {
-		free(color_combo[i]);
-		color_combo[i] = NULL;
-	}
+	get_homedir();
+	if (homedir && homedir[0] != '\0')
+		return concatenate(homedir, "/.config/lazynano");
 
-	switch (lazy_current_theme) {
-		case LAZY_THEME_OCEAN:
-			lazy_set_color_str(TITLE_BAR,     "bold,white,blue");
-			lazy_set_color_str(LINE_NUMBER,   "cyan");
-			lazy_set_color_str(STATUS_BAR,    "bold,black,cyan");
-			lazy_set_color_str(MINI_INFOBAR,  "bold,white,blue");
-			lazy_set_color_str(PROMPT_BAR,    "bold,white,blue");
-			lazy_set_color_str(KEY_COMBO,     "bold,cyan");
-			lazy_set_color_str(FUNCTION_TAG,  "white");
-			lazy_set_color_str(SELECTED_TEXT, "black,cyan");
-			lazy_set_color_str(ERROR_MESSAGE, "bold,white,red");
-			break;
-		case LAZY_THEME_FOREST:
-			lazy_set_color_str(TITLE_BAR,     "bold,black,green");
-			lazy_set_color_str(LINE_NUMBER,   "green");
-			lazy_set_color_str(STATUS_BAR,    "bold,black,green");
-			lazy_set_color_str(MINI_INFOBAR,  "bold,black,green");
-			lazy_set_color_str(PROMPT_BAR,    "bold,black,green");
-			lazy_set_color_str(KEY_COMBO,     "bold,green");
-			lazy_set_color_str(FUNCTION_TAG,  "white");
-			lazy_set_color_str(SELECTED_TEXT, "black,green");
-			lazy_set_color_str(ERROR_MESSAGE, "bold,white,red");
-			break;
-		case LAZY_THEME_AMBER:
-			lazy_set_color_str(TITLE_BAR,     "bold,black,yellow");
-			lazy_set_color_str(LINE_NUMBER,   "yellow");
-			lazy_set_color_str(STATUS_BAR,    "bold,black,yellow");
-			lazy_set_color_str(MINI_INFOBAR,  "bold,black,yellow");
-			lazy_set_color_str(PROMPT_BAR,    "bold,black,yellow");
-			lazy_set_color_str(KEY_COMBO,     "bold,yellow");
-			lazy_set_color_str(FUNCTION_TAG,  "white");
-			lazy_set_color_str(SELECTED_TEXT, "black,yellow");
-			lazy_set_color_str(ERROR_MESSAGE, "bold,white,red");
-			break;
-		case LAZY_THEME_MONO:
-			lazy_set_color_str(TITLE_BAR,     "bold,black,white");
-			lazy_set_color_str(LINE_NUMBER,   "grey");
-			lazy_set_color_str(STATUS_BAR,    "black,white");
-			lazy_set_color_str(MINI_INFOBAR,  "black,white");
-			lazy_set_color_str(PROMPT_BAR,    "black,white");
-			lazy_set_color_str(KEY_COMBO,     "bold,white");
-			lazy_set_color_str(FUNCTION_TAG,  "grey");
-			lazy_set_color_str(SELECTED_TEXT, "black,white");
-			lazy_set_color_str(ERROR_MESSAGE, "bold,black,white");
-			break;
-		case LAZY_THEME_DEFAULT:
-		default:
-			/* Leave color_combo NULL so default ncurses attributes apply. */
-			break;
-	}
-
-	if (refresh_pairs && has_colors())
-		set_interface_colorpairs();
-}
-#endif
-
-bool lazy_set_theme_by_name(const char *name, bool refresh_pairs)
-{
-	if (name == NULL)
-		return FALSE;
-
-	for (int i = 0; i < LAZY_THEME_COUNT; i++) {
-		if (strcasecmp(name, theme_names[i]) == 0) {
-			lazy_current_theme = i;
-#ifdef ENABLE_COLOR
-			lazy_apply_theme_colors(refresh_pairs);
-#else
-			(void)refresh_pairs;
-#endif
-			return TRUE;
-		}
-	}
-	return FALSE;
+	return copy_of(".lazynano");
 }
 
 /* Resolve the target path where Config Mode saves lazynanorc. */
@@ -367,30 +374,21 @@ char *lazy_get_config_path(void)
 	if (custom_nanorc && custom_nanorc[0] != '\0')
 		return copy_of(custom_nanorc);
 #endif
-	const char *xdg = getenv("XDG_CONFIG_HOME");
-	if (xdg && xdg[0] != '\0')
-		return concatenate(xdg, "/lazynano/lazynanorc");
-
-	get_homedir();
-	if (homedir && homedir[0] != '\0')
-		return concatenate(homedir, "/.config/lazynano/lazynanorc");
-
-	return copy_of(".lazynanorc");
+	char *dir = lazy_get_config_dir();
+	char *res = concatenate(dir, "/lazynanorc");
+	free(dir);
+	return res;
 }
 
-/* Recursively create parent directories for a file path. */
-static bool lazy_ensure_parent_dirs(const char *filepath)
+/* Recursively create a directory (mkdir -p). */
+bool lazy_ensure_dir(const char *dirpath)
 {
-	char *path = copy_of(filepath);
-	char *slash = strrchr(path, '/');
+	char *path;
 
-	if (slash == NULL || slash == path) {
-		free(path);
+	if (dirpath == NULL || dirpath[0] == '\0')
 		return TRUE;
-	}
 
-	*slash = '\0';
-
+	path = copy_of(dirpath);
 	for (char *p = path + 1; *p != '\0'; p++) {
 		if (*p == '/') {
 			*p = '\0';
@@ -409,6 +407,175 @@ static bool lazy_ensure_parent_dirs(const char *filepath)
 
 	free(path);
 	return TRUE;
+}
+
+static bool lazy_ensure_parent_dirs(const char *filepath)
+{
+	char *path = copy_of(filepath);
+	char *slash = strrchr(path, '/');
+	bool ok = TRUE;
+
+	if (slash != NULL && slash != path) {
+		*slash = '\0';
+		ok = lazy_ensure_dir(path);
+	}
+
+	free(path);
+	return ok;
+}
+
+#ifdef ENABLE_COLOR
+static void lazy_set_color_str(int element, const char *spec)
+{
+	if (spec == NULL || *spec == '\0')
+		return;
+	char *dup = copy_of(spec);
+	set_interface_color(element, dup);
+	free(dup);
+}
+
+static void lazy_clear_all_color_combos(void)
+{
+	for (int i = 0; i < NUMBER_OF_ELEMENTS; i++) {
+		free(color_combo[i]);
+		color_combo[i] = NULL;
+	}
+}
+
+/* Load a user custom theme file from ~/.config/lazynano/themes/<name>.theme. */
+bool lazy_load_custom_theme_file(const char *name, bool refresh_pairs)
+{
+	char *cfgdir, *themepath;
+	FILE *fp;
+	char line[256];
+
+	if (name == NULL || *name == '\0' || strchr(name, '/') != NULL)
+		return FALSE;
+
+	cfgdir = lazy_get_config_dir();
+	themepath = nmalloc(strlen(cfgdir) + strlen(name) + 32);
+	sprintf(themepath, "%s/themes/%s.theme", cfgdir, name);
+	free(cfgdir);
+
+	fp = fopen(themepath, "rb");
+	free(themepath);
+	if (fp == NULL)
+		return FALSE;
+
+	lazy_clear_all_color_combos();
+
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		size_t len = strlen(line);
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+			line[--len] = '\0';
+
+		char *p = line;
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (*p == '\0' || *p == '#')
+			continue;
+
+		char *eq = strchr(p, '=');
+		if (eq == NULL)
+			continue;
+		*eq++ = '\0';
+
+		if (strcmp(p, "editorcolor") == 0)
+			lazy_set_color_str(EDITOR_CANVAS, eq);
+		else if (strcmp(p, "titlecolor") == 0) {
+			lazy_set_color_str(TITLE_BAR, eq);
+			lazy_set_color_str(MINI_INFOBAR, eq);
+			lazy_set_color_str(PROMPT_BAR, eq);
+		} else if (strcmp(p, "numbercolor") == 0)
+			lazy_set_color_str(LINE_NUMBER, eq);
+		else if (strcmp(p, "statuscolor") == 0)
+			lazy_set_color_str(STATUS_BAR, eq);
+		else if (strcmp(p, "keycolor") == 0)
+			lazy_set_color_str(KEY_COMBO, eq);
+		else if (strcmp(p, "functioncolor") == 0)
+			lazy_set_color_str(FUNCTION_TAG, eq);
+		else if (strcmp(p, "selectedcolor") == 0)
+			lazy_set_color_str(SELECTED_TEXT, eq);
+		else if (strcmp(p, "errorcolor") == 0)
+			lazy_set_color_str(ERROR_MESSAGE, eq);
+	}
+
+	fclose(fp);
+
+	snprintf(lazy_custom_theme_name, sizeof(lazy_custom_theme_name), "%s", name);
+	if (refresh_pairs && has_colors()) {
+		set_interface_colorpairs();
+		if (openfile && openfile->syntax)
+			prepare_palette();
+	}
+	return TRUE;
+}
+
+void lazy_apply_theme_colors(bool refresh_pairs)
+{
+	if (lazy_custom_theme_name[0] != '\0') {
+		if (lazy_load_custom_theme_file(lazy_custom_theme_name, refresh_pairs))
+			return;
+		lazy_custom_theme_name[0] = '\0';
+	}
+
+	lazy_clear_all_color_combos();
+
+	if (lazy_current_theme > 0 && lazy_current_theme < LAZY_THEME_BUILTIN_COUNT) {
+		const lazy_theme_spec *t = &builtin_themes[lazy_current_theme];
+		lazy_set_color_str(EDITOR_CANVAS, t->editor);
+		lazy_set_color_str(TITLE_BAR,     t->title);
+		lazy_set_color_str(MINI_INFOBAR,  t->title);
+		lazy_set_color_str(PROMPT_BAR,    t->title);
+		lazy_set_color_str(LINE_NUMBER,   t->number);
+		lazy_set_color_str(STATUS_BAR,    t->status);
+		lazy_set_color_str(KEY_COMBO,     t->key);
+		lazy_set_color_str(FUNCTION_TAG,  t->func);
+		lazy_set_color_str(SELECTED_TEXT, t->selected);
+		lazy_set_color_str(ERROR_MESSAGE, t->error);
+	}
+
+	if (refresh_pairs && has_colors()) {
+		set_interface_colorpairs();
+		if (openfile && openfile->syntax)
+			prepare_palette();
+	}
+}
+#endif
+
+bool lazy_set_theme_by_name(const char *name, bool refresh_pairs)
+{
+	if (name == NULL || *name == '\0')
+		return FALSE;
+
+	/* Backward-compatible aliases for earlier v1.0 theme names. */
+	if (strcasecmp(name, "ocean") == 0)
+		name = "darkblue";
+	else if (strcasecmp(name, "forest") == 0)
+		name = "everforest";
+	else if (strcasecmp(name, "amber") == 0)
+		name = "gruvbox";
+	else if (strcasecmp(name, "mono") == 0)
+		name = "githubdark";
+
+	for (int i = 0; i < LAZY_THEME_BUILTIN_COUNT; i++) {
+		if (strcasecmp(name, builtin_themes[i].name) == 0) {
+			lazy_current_theme = i;
+			lazy_custom_theme_name[0] = '\0';
+#ifdef ENABLE_COLOR
+			lazy_apply_theme_colors(refresh_pairs);
+#else
+			(void)refresh_pairs;
+#endif
+			return TRUE;
+		}
+	}
+
+#ifdef ENABLE_COLOR
+	if (lazy_load_custom_theme_file(name, refresh_pairs))
+		return TRUE;
+#endif
+	return FALSE;
 }
 
 /* Write the current configuration to lazynanorc so it loads on every boot. */
@@ -433,10 +600,10 @@ bool lazy_save_config(char *errbuf, size_t errlen)
 	}
 
 	fprintf(fp, "# lazynano configuration (managed by Config Mode)\n");
-	fprintf(fp, "# Edit directly or run: lazynano --config (F2 / Alt+2 in editor)\n\n");
+	fprintf(fp, "# Edit directly or run: lazynano --config (^Z in editor)\n\n");
 
 	fprintf(fp, "set profile %s\n", profile_names[lazy_current_profile]);
-	fprintf(fp, "set theme %s\n", theme_names[lazy_current_theme]);
+	fprintf(fp, "set theme %s\n", lazy_get_active_theme_name());
 	fprintf(fp, "set tabsize %zd\n\n", tabsize > 0 ? tabsize : 4);
 
 	fprintf(fp, "# Lazy & Editor Feature Toggles\n");
@@ -467,28 +634,28 @@ bool lazy_save_config(char *errbuf, size_t errlen)
 }
 
 /* Apply shortcuts, colors, mouse, and window layout immediately in live session. */
-static void lazy_apply_live_session(void)
+void lazy_apply_live_session(void)
 {
 	lazy_rebuild_shortcuts();
 #ifdef ENABLE_COLOR
 	lazy_apply_theme_colors(TRUE);
 #endif
 #ifdef ENABLE_MOUSE
-	if (!lazy_config_only)
+	if (!lazy_config_only && !lazy_plugins_only)
 		mouse_init();
 #endif
-	if (!lazy_config_only && midwin != NULL) {
+	if (!lazy_config_only && !lazy_plugins_only && midwin != NULL) {
 		window_init();
 		draw_all_subwindows();
 		refresh_needed = TRUE;
 	}
 }
 
-/* Reset all toggles, profile, theme, tabsize, and custom binds to LazyNano defaults. */
 static void lazy_reset_all_defaults(void)
 {
 	lazy_current_profile = LAZY_PROFILE_CLASSIC;
 	lazy_current_theme = LAZY_THEME_DEFAULT;
+	lazy_custom_theme_name[0] = '\0';
 	tabsize = 4;
 	for (size_t i = 0; i < LAZY_ACTION_COUNT; i++)
 		lazy_actions[i].custom_key[0] = '\0';
@@ -496,9 +663,6 @@ static void lazy_reset_all_defaults(void)
 	lazy_apply_live_session();
 }
 
-/* Capture one key combo inside Config Mode.
- * Returns TRUE and writes nano-format key name to out (e.g. "^S", "M-2", "F4"),
- * or FALSE if cancelled with Esc or invalid. */
 static bool lazy_capture_key_combo(WINDOW *win, char *out, size_t outsize,
 		char *msg, size_t msglen)
 {
@@ -510,7 +674,6 @@ static bool lazy_capture_key_combo(WINDOW *win, char *out, size_t outsize,
 	if (ch == ERR)
 		return FALSE;
 
-	/* Escape or Alt+key or raw escape sequence. */
 	if (ch == ESC_CODE) {
 		int next;
 		wtimeout(win, 35);
@@ -522,7 +685,6 @@ static bool lazy_capture_key_combo(WINDOW *win, char *out, size_t outsize,
 			return FALSE;
 		}
 
-		/* Handle raw function-key escape sequences if keypad didn't decode them. */
 		if (next == 'O') {
 			wtimeout(win, 20);
 			int third = wgetch(win);
@@ -605,7 +767,6 @@ static bool lazy_capture_key_combo(WINDOW *win, char *out, size_t outsize,
 	return FALSE;
 }
 
-/* Rebind action[idx] to new_key, handling conflicts cleanly. */
 static void lazy_assign_action_key(size_t idx, const char *new_key, char *msg, size_t msglen)
 {
 	int conflict_idx = -1;
@@ -623,7 +784,6 @@ static void lazy_assign_action_key(size_t idx, const char *new_key, char *msg, s
 
 	if (conflict_idx >= 0) {
 		if (lazy_actions[conflict_idx].func == do_exit) {
-			/* Keep Exit reachable by moving it to an unused classic/modern fallback. */
 			const char *fallback = (strcasecmp(new_key, "^X") != 0) ? "^X" : "^Q";
 			snprintf(lazy_actions[conflict_idx].custom_key,
 					sizeof(lazy_actions[conflict_idx].custom_key), "%s", fallback);
@@ -658,10 +818,10 @@ static const char *tab_names[TAB_COUNT] = {
 static size_t tab_item_count(int tab)
 {
 	switch (tab) {
-		case TAB_PRESETS:   return 3; /* Profile, Theme, Tab Size */
+		case TAB_PRESETS:   return 3;
 		case TAB_SHORTCUTS: return LAZY_ACTION_COUNT;
 		case TAB_TOGGLES:   return LAZY_TOGGLE_COUNT;
-		case TAB_CONFIG:    return 2; /* Save & Apply, Reset Defaults */
+		case TAB_CONFIG:    return 2;
 		default:            return 0;
 	}
 }
@@ -673,6 +833,8 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 	int body_top = 4;
 	int body_rows;
 	char *cfgpath = lazy_get_config_path();
+
+	wbkgd(win, ' ' | interface_color_pair[EDITOR_CANVAS]);
 
 	getmaxyx(win, rows, cols);
 	if (rows < 8 || cols < 30) {
@@ -710,10 +872,8 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 		tx += (int)strlen(tab_names[t]) + 3;
 	}
 
-	/* Row 3: Separator */
 	mvwhline(win, 3, 0, '-', cols);
 
-	/* Body items */
 	size_t total = tab_item_count(tab);
 	for (int r = 0; r < body_rows; r++) {
 		size_t idx = scroll + (size_t)r;
@@ -729,13 +889,15 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 
 		if (tab == TAB_PRESETS) {
 			if (idx == 0) {
-				mvwprintw(win, y, 2, "%-18s : < %s >",
-						"Shortcut Profile", profile_labels[lazy_current_profile]);
+				mvwprintw(win, y, 2, "%-16s : < %.*s >",
+						"Shortcut Profile", cols - 26, profile_labels[lazy_current_profile]);
 			} else if (idx == 1) {
-				mvwprintw(win, y, 2, "%-18s : < %s >",
-						"Color Theme", theme_labels[lazy_current_theme]);
+				const char *tlabel = (lazy_custom_theme_name[0] != '\0') ?
+						lazy_custom_theme_name : builtin_themes[lazy_current_theme].label;
+				mvwprintw(win, y, 2, "%-16s : < %.*s >",
+						"Coding Theme", cols - 26, tlabel);
 			} else if (idx == 2) {
-				mvwprintw(win, y, 2, "%-18s : < %zd spaces >",
+				mvwprintw(win, y, 2, "%-16s : < %zd spaces >",
 						"Tab Size", tabsize > 0 ? tabsize : 4);
 			}
 		} else if (tab == TAB_SHORTCUTS) {
@@ -771,7 +933,24 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 			wattroff(win, A_REVERSE);
 	}
 
-	/* Extra context info on Presets / Config tab */
+	/* Live theme swatch preview on Tab 1 */
+	if (tab == TAB_PRESETS && body_rows > 5) {
+		mvwaddnstr(win, body_top + 4, 2, "Live Theme Preview:", cols - 4);
+		wattron(win, interface_color_pair[LINE_NUMBER]);
+		mvwaddnstr(win, body_top + 5, 2, "  1 ", 4);
+		wattroff(win, interface_color_pair[LINE_NUMBER]);
+		wattron(win, interface_color_pair[KEY_COMBO]);
+		waddstr(win, "int ");
+		wattroff(win, interface_color_pair[KEY_COMBO]);
+		waddstr(win, "main(void) { ");
+		wattron(win, interface_color_pair[SELECTED_TEXT]);
+		waddstr(win, "return 0;");
+		wattroff(win, interface_color_pair[SELECTED_TEXT]);
+		waddstr(win, " }");
+		if (body_rows > 7)
+			mvwaddnstr(win, body_top + 7, 2, "Tip: Press ^S in editor for Plugins & Custom Themes Manager.", cols - 4);
+	}
+
 	if (tab == TAB_CONFIG && body_rows > 4) {
 		size_t custom_count = 0;
 		for (size_t i = 0; i < LAZY_ACTION_COUNT; i++)
@@ -781,11 +960,10 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 		mvwprintw(win, body_top + 3, 2, "Config file : %.*s", cols - 18, cfgpath);
 		mvwprintw(win, body_top + 4, 2, "Profile     : %s   Theme: %s   Custom binds: %zu",
 				profile_names[lazy_current_profile],
-				theme_names[lazy_current_theme],
+				lazy_get_active_theme_name(),
 				custom_count);
 	}
 
-	/* Footer separator & status */
 	mvwhline(win, rows - 3, 0, '-', cols);
 
 	wattron(win, interface_color_pair[STATUS_BAR]);
@@ -802,7 +980,7 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 				cols - 4);
 	else if (tab == TAB_PRESETS)
 		mvwaddnstr(win, rows - 1, 2,
-				"Enter/Space/Left/Right: Cycle option | Tab: Next tab | s: Save | q: Close",
+				"Enter/Space/Left/Right: Cycle Profile/Theme/Tab | s: Save | q/Esc/^Z: Close",
 				cols - 4);
 	else
 		mvwaddnstr(win, rows - 1, 2,
@@ -813,7 +991,7 @@ static void draw_config_ui(WINDOW *win, int tab, size_t sel, size_t scroll,
 	free(cfgpath);
 }
 
-/* Interactive Config Mode entry point (callable via --config or F2 / M-2). */
+/* Interactive Config Mode entry point (callable via --config or ^Z / F2). */
 void do_lazy_config(void)
 {
 	WINDOW *cfgwin = newwin(LINES, COLS, 0, 0);
@@ -860,7 +1038,6 @@ void do_lazy_config(void)
 		}
 
 		if (ch == ESC_CODE) {
-			/* Check if Esc was pressed alone (close) or followed by something. */
 			wtimeout(cfgwin, 25);
 			int next = wgetch(cfgwin);
 			wtimeout(cfgwin, -1);
@@ -873,7 +1050,7 @@ void do_lazy_config(void)
 
 		status_msg[0] = '\0';
 
-		if (ch == 'q' || ch == 'Q' || ch == 0x18 /* ^X */ || ch == KEY_F(2)) {
+		if (ch == 'q' || ch == 'Q' || ch == 0x18 /* ^X */ || ch == 0x1A /* ^Z */ || ch == KEY_F(2)) {
 			running = FALSE;
 		} else if (ch == '\t') {
 			tab = (tab + 1) % TAB_COUNT;
@@ -896,9 +1073,10 @@ void do_lazy_config(void)
 					lazy_apply_live_session();
 					snprintf(status_msg, sizeof(status_msg), "Profile: %s", profile_names[lazy_current_profile]);
 				} else if (sel == 1) {
-					lazy_current_theme = (lazy_current_theme + LAZY_THEME_COUNT - 1) % LAZY_THEME_COUNT;
+					lazy_custom_theme_name[0] = '\0';
+					lazy_current_theme = (lazy_current_theme + LAZY_THEME_BUILTIN_COUNT - 1) % LAZY_THEME_BUILTIN_COUNT;
 					lazy_apply_live_session();
-					snprintf(status_msg, sizeof(status_msg), "Theme: %s", theme_names[lazy_current_theme]);
+					snprintf(status_msg, sizeof(status_msg), "Theme: %s", builtin_themes[lazy_current_theme].name);
 				} else if (sel == 2) {
 					tabsize = (tabsize <= 2) ? 8 : (tabsize <= 4 ? 2 : 4);
 					snprintf(status_msg, sizeof(status_msg), "Tab size: %zd", tabsize);
@@ -915,9 +1093,10 @@ void do_lazy_config(void)
 					lazy_apply_live_session();
 					snprintf(status_msg, sizeof(status_msg), "Profile: %s", profile_names[lazy_current_profile]);
 				} else if (sel == 1) {
-					lazy_current_theme = (lazy_current_theme + 1) % LAZY_THEME_COUNT;
+					lazy_custom_theme_name[0] = '\0';
+					lazy_current_theme = (lazy_current_theme + 1) % LAZY_THEME_BUILTIN_COUNT;
 					lazy_apply_live_session();
-					snprintf(status_msg, sizeof(status_msg), "Theme: %s", theme_names[lazy_current_theme]);
+					snprintf(status_msg, sizeof(status_msg), "Theme: %s", builtin_themes[lazy_current_theme].name);
 				} else if (sel == 2) {
 					tabsize = (tabsize <= 2) ? 4 : (tabsize <= 4 ? 8 : 2);
 					snprintf(status_msg, sizeof(status_msg), "Tab size: %zd", tabsize);
@@ -950,9 +1129,10 @@ void do_lazy_config(void)
 					lazy_apply_live_session();
 					snprintf(status_msg, sizeof(status_msg), "Profile switched to %s", profile_names[lazy_current_profile]);
 				} else if (sel == 1) {
-					lazy_current_theme = (lazy_current_theme + 1) % LAZY_THEME_COUNT;
+					lazy_custom_theme_name[0] = '\0';
+					lazy_current_theme = (lazy_current_theme + 1) % LAZY_THEME_BUILTIN_COUNT;
 					lazy_apply_live_session();
-					snprintf(status_msg, sizeof(status_msg), "Theme switched to %s", theme_names[lazy_current_theme]);
+					snprintf(status_msg, sizeof(status_msg), "Theme switched to %s", builtin_themes[lazy_current_theme].name);
 				} else if (sel == 2) {
 					tabsize = (tabsize <= 2) ? 4 : (tabsize <= 4 ? 8 : 2);
 					snprintf(status_msg, sizeof(status_msg), "Tab size set to %zd", tabsize);

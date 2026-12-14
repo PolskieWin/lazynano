@@ -1734,6 +1734,10 @@ bool write_file(const char *name, FILE *thefile, writing_type method, bool annot
 	bool normal = (method != SPECIAL);
 		/* TRUE when it's not a temporary file nor an emergency file. */
 
+	/* Run enabled pre-save plugins (e.g. trim trailing whitespace) on normal writes. */
+	if (normal && method == OVERWRITE)
+		lazy_plugins_pre_save();
+
 #ifdef ENABLE_OPERATINGDIR
 	/* If we're writing a temporary file, we're probably going outside
 	 * the operating directory, so skip the operating directory test. */
@@ -1973,6 +1977,7 @@ bool write_file(const char *name, FILE *thefile, writing_type method, bool annot
 #endif
 		openfile->modified = FALSE;
 		titlebar(NULL);
+		lazy_plugins_post_save(realname);
 	}
 
 #ifndef NANO_TINY

@@ -617,6 +617,7 @@ void shortcut_init(void)
 	const char *help_gist = N_("Display this help text");
 	const char *exit_gist = N_("Close the current buffer / Exit from lazynano");
 	const char *lazyconfig_gist = N_("Open interactive lazynano Config Mode");
+	const char *lazyplugins_gist = N_("Open Plugins & Themes Manager");
 	const char *quicksaveexit_gist = N_("Save named file and exit immediately");
 #ifndef NANO_TINY
 	const char *duplicateline_gist = N_("Duplicate the current line (or marked lines)");
@@ -866,6 +867,8 @@ void shortcut_init(void)
 	if (!ISSET(RESTRICTED)) {
 		add_to_funcs(do_lazy_config, MMAIN,
 				N_("Config"), WHENHELP(lazyconfig_gist), TOGETHER);
+		add_to_funcs(do_lazy_plugins, MMAIN,
+				N_("Plugins"), WHENHELP(lazyplugins_gist), TOGETHER);
 #ifndef NANO_TINY
 		add_to_funcs(do_execute, MMAIN,
 				N_("Execute"), WHENHELP(execute_gist), TOGETHER);
@@ -1318,7 +1321,8 @@ void shortcut_init_keys(void)
 		add_to_sclist((MMOST|MBROWSER) & ~MFINDINHELP, "^G", 0, do_help);
 		add_to_sclist(MMAIN|MBROWSER|MHELP, "^X", 0, do_exit);
 		if (!ISSET(PRESERVE))
-			add_to_sclist(MMAIN, "^S", 0, do_savefile);
+			add_to_sclist(MMAIN, "^S", 0, do_lazy_plugins);
+		add_to_sclist(MMAIN, "M-5", 0, do_savefile);
 		add_to_sclist(MMAIN, "^O", 0, do_writeout);
 		add_to_sclist(MMAIN, "^R", 0, do_insertfile);
 		if (!ISSET(PRESERVE))
@@ -1502,7 +1506,8 @@ void shortcut_init_keys(void)
 	add_to_sclist(MMAIN, "M-T", 0, cut_till_eof);
 	add_to_sclist(MEXECUTE, "^V", 0, cut_till_eof);
 	add_to_sclist(MEXECUTE, "^Z", 0, do_suspend);
-	add_to_sclist(MMAIN, "^Z", 0, suggest_ctrlT_ctrlZ);
+	if (!ISSET(MODERN_BINDINGS))
+		add_to_sclist(MMAIN, "^Z", 0, do_lazy_config);
 	add_to_sclist(MMAIN, "M-D", 0, count_lines_words_and_characters);
 #else
 	add_to_sclist(MMAIN, "M-H", 0, do_help);
@@ -1636,6 +1641,8 @@ void shortcut_init_keys(void)
 	add_to_sclist(MMOST & ~MFINDINHELP, "F1", KEY_F(1), do_help);
 	add_to_sclist(MMAIN, "F2", KEY_F(2), do_lazy_config);
 	add_to_sclist(MMAIN, "M-2", 0, do_lazy_config);
+	if (ISSET(MODERN_BINDINGS))
+		add_to_sclist(MMAIN, "M-5", 0, do_lazy_plugins);
 #ifndef NANO_TINY
 	add_to_sclist(MMAIN, "M-1", 0, do_duplicate_line);
 #endif

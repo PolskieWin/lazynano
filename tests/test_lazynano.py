@@ -138,13 +138,13 @@ def test_classic_shortcuts_default():
         with open(fpath) as f:
             assert f.read() == "hello classic\n"
 
-        # Test ^K cut + ^U paste + ^S quick save
+        # Test ^K cut + ^U paste + M-5 quick save
         sess = PtySession([fpath], env=env)
         sess.read_some(0.3)
         sess.send(b"\x0b")  # ^K cut line
         sess.send(b"\x15")  # ^U paste
         sess.send(b"\x15")  # ^U paste again
-        sess.send(b"\x13", wait=0.15)  # ^S quick save (no prompt)
+        sess.send(b"\x1b5", wait=0.15)  # M-5 quick save (no prompt)
         sess.send(b"\x18", wait=0.05)  # ^X exit
         rc, _ = sess.wait_exit()
         assert rc == 0
@@ -168,8 +168,7 @@ def test_lazy_autoclose_and_backspace_pair():
         # Smart apostrophe inside word should NOT auto-close
         for ch in [b"d", b"o", b"n", b"'", b"t"]:
             sess.send(ch, wait=0.04)
-        sess.send(b"\x13", wait=0.15)  # ^S save
-        sess.send(b"\x18", wait=0.05)  # ^X exit
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
         rc, _ = sess.wait_exit()
         assert rc == 0
         with open(fpath) as f:
@@ -187,11 +186,11 @@ def test_duplicate_line_and_undo():
         sess = PtySession([fpath], env=env)
         sess.read_some(0.35)
         sess.send(b"\x1b1", wait=0.15)  # M-1 duplicate line
-        sess.send(b"\x13", wait=0.15)   # ^S save
+        sess.send(b"\x1b5", wait=0.15)  # M-5 save
         with open(fpath) as f:
             assert f.read() == "alpha\nalpha\n"
         sess.send(b"\x1bu", wait=0.15)  # M-U undo
-        sess.send(b"\x13", wait=0.15)   # ^S save
+        sess.send(b"\x1b5", wait=0.15)  # M-5 save
         sess.send(b"\x18", wait=0.05)   # ^X exit
         rc, _ = sess.wait_exit()
         assert rc == 0
@@ -348,10 +347,10 @@ def test_config_mode_live_rebind_and_esc_cancel():
         sess.send(b"\r", wait=0.12)
         sess.send(b"\x05", wait=0.15)  # Ctrl+E
 
-        # Switch to Tab 3 (Toggles): toggle Auto-Save on Exit (index 5: linenumbers=0,
-        # autoindent=1, softwrap=2, autoclose=3, fastwrite=4, saveonexit=5)
+        # Switch to Tab 3 (Toggles): toggle Auto-Save on Exit (index 6: linenumbers=0,
+        # freecursor=1, autoindent=2, softwrap=3, autoclose=4, fastwrite=5, saveonexit=6)
         sess.send(b"3", wait=0.12)
-        for _ in range(5):
+        for _ in range(6):
             sess.send(b"j", wait=0.05)
         sess.send(b" ", wait=0.12)  # Toggle saveonexit ON
 
@@ -391,7 +390,9 @@ def test_config_mode_conflict_safety_and_tiny_term():
         sess = PtySession(["--config"], env=env, rows=16, cols=48)
         sess.read_some(0.35)
         sess.send(b"2", wait=0.12)  # Shortcuts tab
-        sess.send(b"j", wait=0.08)  # Row 1: Quick Save
+        sess.send(b"j", wait=0.06)  # Row 1: Config Mode
+        sess.send(b"j", wait=0.06)  # Row 2: Plugins & Themes
+        sess.send(b"j", wait=0.06)  # Row 3: Quick Save
         sess.send(b"\r", wait=0.12)
         sess.send(b"\x18", wait=0.15)  # Ctrl+X -> should move Exit to ^Q safely!
         sess.send(b"s", wait=0.2)
@@ -425,10 +426,10 @@ def test_f2_live_config_and_theme_cycling():
         out = strip_ansi(sess.read_some(0.15))
         assert "lazynano Config Mode" in out, f"F2 did not open Config Mode: {out!r}"
 
-        # Move to Color Theme (row 1 on Tab 1) and cycle 6 times (full wrap -> ocean)
+        # Move to Color Theme (row 1 on Tab 1) and cycle 13 times (full wrap -> darkblue)
         sess.send(b"j", wait=0.08)
-        for _ in range(6):
-            sess.send(b"\r", wait=0.06)
+        for _ in range(13):
+            sess.send(b"\r", wait=0.05)
         sess.send(b"s", wait=0.2)
         sess.send(b"q", wait=0.2)
         sess.send(b"\x18", wait=0.05)  # ^X exit
@@ -436,7 +437,7 @@ def test_f2_live_config_and_theme_cycling():
         assert rc == 0
         with open(cfgfile) as f:
             cfg = f.read()
-        assert "set theme ocean" in cfg, f"Theme did not persist: {cfg!r}"
+        assert "set theme darkblue" in cfg, f"Theme did not persist: {cfg!r}"
 
         # Relaunch with Ocean theme to verify clean boot with custom theme
         sess = PtySession([fpath], env=env)
@@ -536,6 +537,182 @@ def test_open_outside_home_directory():
         assert os.path.exists(os.path.join(xdg, "lazynano", "lazynanorc"))
 
 
+def test_ctrl_z_opens_config_mode():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+        sess = PtySession([], env=env)
+        out0 = strip_ansi(sess.read_some(0.35))
+        assert "^Z Config" in out0, f"^Z Config missing from bottom bar: {out0!r}"
+        assert "^S Plugins" in out0, f"^S Plugins missing from bottom bar: {out0!r}"
+        sess.send(b"\x1a", wait=0.3)  # Ctrl+Z opens Config Mode
+        out1 = strip_ansi(sess.read_some(0.15))
+        assert "lazynano Config Mode" in out1, f"Ctrl+Z did not open Config Mode: {out1!r}"
+        sess.send(b"\x1a", wait=0.2)  # Ctrl+Z closes Config Mode
+        sess.send(b"\x18", wait=0.05)  # Ctrl+X exits editor
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_ctrl_s_plugins_filter_and_save_hooks():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+
+        # 1) Run Format JSON filter via ^S Plugins Manager
+        jfile = os.path.join(td, "messy.json")
+        with open(jfile, "w") as f:
+            f.write('{"b":1,"a":2}\n')
+        sess = PtySession([jfile], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x13", wait=0.3)  # Ctrl+S opens Plugins & Themes Manager
+        out = strip_ansi(sess.read_some(0.15))
+        assert "Plugins & Themes Manager" in out, f"Ctrl+S did not open Plugins Manager: {out!r}"
+        # Row 0=trim-whitespace, 1=auto-chmod-exec, 2=format-json
+        sess.send(b"j", wait=0.06)
+        sess.send(b"j", wait=0.06)
+        sess.send(b"\r", wait=0.35)  # Run Format JSON now
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(jfile) as f:
+            formatted = f.read()
+        assert '\n    "b": 1,' in formatted, f"JSON was not formatted: {formatted!r}"
+
+        # 2) Enable Trim Whitespace + Auto Chmod +x hooks via ^S, save a script
+        sfile = os.path.join(td, "runme.sh")
+        with open(sfile, "w") as f:
+            f.write("#!/bin/sh\necho hi   \n")
+        sess = PtySession([sfile], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x13", wait=0.25)  # Ctrl+S
+        sess.send(b" ", wait=0.1)      # Enable Trim Whitespace (row 0)
+        sess.send(b"j", wait=0.06)
+        sess.send(b" ", wait=0.1)      # Enable Auto Chmod +x (row 1)
+        sess.send(b"q", wait=0.2)      # Close Plugins Manager
+        sess.send(b"\x1b5", wait=0.2)  # M-5 Quick Save (triggers pre-save trim & post-save chmod)
+        sess.send(b"\x18", wait=0.05)  # ^X exit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(sfile) as f:
+            assert f.read() == "#!/bin/sh\necho hi\n", "Trailing spaces not trimmed on save!"
+        assert os.stat(sfile).st_mode & 0o111, "Auto Chmod +x hook did not set executable bit!"
+        assert os.path.exists(os.path.join(xdg, "lazynano", "plugins", "trim-whitespace.plugin"))
+
+
+def test_add_custom_plugin_with_shortcut():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        fpath = os.path.join(td, "upper.txt")
+
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x13", wait=0.25)  # ^S Plugins Manager
+        sess.send(b"a", wait=0.12)     # Add New Plugin
+        sess.send(b"Upper\r", wait=0.1)
+        sess.send(b"\r", wait=0.1)     # Keep default type "filter"
+        sess.send(b"tr a-z A-Z\r", wait=0.1)
+        sess.send(b"M-9\r", wait=0.15) # Bind to Alt+9
+        sess.send(b"q", wait=0.2)      # Return to editor
+
+        # Type lowercase text and invoke custom plugin live via M-9!
+        sess.send(b"hello plugins", wait=0.1)
+        sess.send(b"\x1b9", wait=0.3)  # Alt+9 triggers custom Upper plugin!
+        sess.send(b"\x1b4", wait=0.05) # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            assert f.read() == "HELLO PLUGINS\n"
+        assert os.path.exists(os.path.join(xdg, "lazynano", "plugins", "upper.plugin"))
+
+        # Fresh boot: verify custom plugin shortcut M-9 still works on boot!
+        fpath2 = os.path.join(td, "upper2.txt")
+        sess = PtySession([fpath2], env=env)
+        sess.read_some(0.35)
+        sess.send(b"boot ok", wait=0.1)
+        sess.send(b"\x1b9", wait=0.3)
+        sess.send(b"\x1b4", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath2) as f:
+            assert f.read() == "BOOT OK\n"
+
+
+def test_coding_themes_and_custom_theme_creation():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        cfgfile = os.path.join(xdg, "lazynano", "lazynanorc")
+
+        sess = PtySession(["--plugins"], env=env)
+        sess.read_some(0.35)
+        sess.send(b"2", wait=0.2)  # Switch to 2:Themes tab
+        out = strip_ansi(sess.read_some(0.15))
+        for expected in ("Dark Blue", "Tokyo Night", "Dracula", "Catppuccin Mocha", "Nord", "Gruvbox Dark", "One Dark", "Monokai Pro"):
+            assert expected in out, f"Missing coding theme '{expected}' in Themes tab: {out!r}"
+
+        # Select Dark Blue (row 1) and apply
+        sess.send(b"j", wait=0.08)
+        sess.send(b"\r", wait=0.15)
+        with open(cfgfile) as f:
+            assert "set theme darkblue" in f.read()
+
+        # Create a custom theme via 'a'
+        sess.send(b"a", wait=0.12)
+        sess.send(b"Deep Navy\r", wait=0.1)
+        sess.send(b"\r", wait=0.1)  # default editor #EEF,#013
+        sess.send(b"\r", wait=0.1)  # default title bold,#FFF,#026
+        sess.send(b"\r", wait=0.1)  # default key bold,#5DF,#013
+        sess.send(b"\r", wait=0.15) # default line number #6AF,#013
+        sess.send(b"q", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+        tfile = os.path.join(xdg, "lazynano", "themes", "deep-navy.theme")
+        assert os.path.exists(tfile), "Custom .theme file not created!"
+        with open(cfgfile) as f:
+            assert "set theme deep-navy" in f.read()
+
+        # Verify lazynano boots cleanly with custom theme on a syntax-highlighted C file!
+        cfile = os.path.join(td, "main.c")
+        with open(cfile, "w") as f:
+            f.write("int main(void) { return 0; }\n")
+        sess = PtySession([cfile], env=env)
+        sess.read_some(0.35)
+        sess.send(b"\x18", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+
+def test_freecursor_move_without_typing():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, _ = make_clean_env(td)
+
+        # 1) Empty buffer: move Down 4 + Right 6 without typing -> ^X exits with ZERO save prompt!
+        sess = PtySession([], env=env)
+        sess.read_some(0.35)
+        for _ in range(4):
+            sess.send(b"\x1b[B", wait=0.04)  # Down arrow
+        for _ in range(6):
+            sess.send(b"\x1b[C", wait=0.04)  # Right arrow
+        sess.send(b"\x18", wait=0.05)  # ^X -> must exit cleanly without prompting!
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+
+        # 2) Move Down 2 + Right 4 before typing anything -> text lands at row 3, col 5!
+        fpath = os.path.join(td, "canvas.txt")
+        sess = PtySession([fpath], env=env)
+        sess.read_some(0.35)
+        for _ in range(2):
+            sess.send(b"\x1b[B", wait=0.05)  # Down x2
+        for _ in range(4):
+            sess.send(b"\x1b[C", wait=0.05)  # Right x4
+        sess.send(b"here", wait=0.1)
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(fpath) as f:
+            content = f.read()
+        assert content == "\n\n    here\n", f"Free cursor placement mismatch: {content!r}"
+
+
 TESTS = [
     test_cli_branding_and_help,
     test_no_welcome_banner,
@@ -551,6 +728,11 @@ TESTS = [
     test_termux_compact_profile_on_boot,
     test_unset_autoclose_and_bracketed_paste,
     test_open_outside_home_directory,
+    test_ctrl_z_opens_config_mode,
+    test_ctrl_s_plugins_filter_and_save_hooks,
+    test_add_custom_plugin_with_shortcut,
+    test_coding_themes_and_custom_theme_creation,
+    test_freecursor_move_without_typing,
 ]
 
 

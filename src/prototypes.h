@@ -250,6 +250,7 @@ void strip_leading_blanks_from(char *string);
 
 /* Most functions in color.c. */
 #ifdef ENABLE_COLOR
+extern short lazy_editor_bg;
 void set_interface_colorpairs(void);
 void prepare_palette(void);
 void find_and_prime_applicable_syntax(void);
@@ -717,15 +718,31 @@ void lazy_load_all_includes(void);
 /* Functions in lazyconfig.c. */
 extern int lazy_current_profile;
 extern int lazy_current_theme;
+extern char lazy_custom_theme_name[64];
 extern bool lazy_config_only;
+extern bool lazy_plugins_only;
 void lazy_apply_defaults(void);
 void lazy_record_custom_bind(const char *keystr, void (*func)(void), int menu);
 void lazy_rebuild_shortcuts(void);
 bool lazy_set_profile_by_name(const char *name, bool rebuild_now);
 bool lazy_set_theme_by_name(const char *name, bool refresh_pairs);
+const char *lazy_get_active_theme_name(void);
+const char *lazy_builtin_theme_name(int idx);
+const char *lazy_builtin_theme_label(int idx);
 #ifdef ENABLE_COLOR
 void lazy_apply_theme_colors(bool refresh_pairs);
+bool lazy_load_custom_theme_file(const char *name, bool refresh_pairs);
 #endif
+char *lazy_get_config_dir(void);
 char *lazy_get_config_path(void);
+bool lazy_ensure_dir(const char *dirpath);
 bool lazy_save_config(char *errbuf, size_t errlen);
+void lazy_apply_live_session(void);
 void do_lazy_config(void);
+
+/* Functions in lazyplugins.c. */
+void lazy_plugins_init(void);
+void lazy_plugins_apply_keybinds(void);
+void lazy_plugins_pre_save(void);
+void lazy_plugins_post_save(const char *filename);
+void do_lazy_plugins(void);

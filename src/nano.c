@@ -449,6 +449,12 @@ void window_init(void)
 		footwin = newwin(bottomrows, COLS, LINES - bottomrows, 0);
 	}
 
+	/* Apply active coding theme background canvas to edit & footer windows. */
+	wbkgd(midwin, ' ' | interface_color_pair[EDITOR_CANVAS]);
+	wbkgd(footwin, ' ' | interface_color_pair[EDITOR_CANVAS]);
+	if (topwin)
+		wbkgd(topwin, ' ' | interface_color_pair[TITLE_BAR]);
+
 	/* In case the terminal shrunk, make sure the status line is clear. */
 	wnoutrefresh(footwin);
 
@@ -514,6 +520,7 @@ void usage(void)
 {
 	printf(_("Usage: lazynano [OPTIONS] [[+LINE[,COLUMN]] FILE]...\n\n"));
 	print_opt("", "--config", N_("Open interactive Config Mode and exit"));
+	print_opt("", "--plugins", N_("Open interactive Plugins & Themes Manager and exit"));
 #ifndef NANO_TINY
 	/* TRANSLATORS: The next two strings are part of the --help output.
 	 * It's best to keep its lines within 80 characters. */
@@ -1790,6 +1797,7 @@ int main(int argc, char **argv)
 #endif
 	const struct option long_options[] = {
 		{"config", 0, NULL, 0xCD},
+		{"plugins", 0, NULL, 0xCE},
 		{"boldtext", 0, NULL, 'D'},
 #ifdef ENABLE_MULTIBUFFER
 		{"multibuffer", 0, NULL, 'F'},  /* Deprecated; remove in 2031. */
@@ -2180,6 +2188,9 @@ int main(int argc, char **argv)
 			case 0xCD:
 				lazy_config_only = TRUE;
 				break;
+			case 0xCE:
+				lazy_plugins_only = TRUE;
+				break;
 			case '@':
 				SET(COLON_PARSING);
 				break;
@@ -2342,6 +2353,10 @@ int main(int argc, char **argv)
 	if (ISSET(MODERN_BINDINGS) && lazy_current_profile != LAZY_PROFILE_MODERN)
 		lazy_set_profile_by_name("modern", TRUE);
 
+	/* Load any user plugins in ~/.config/lazynano/plugins/ (zero-cost if absent). */
+	lazy_plugins_init();
+	lazy_plugins_apply_keybinds();
+
 #ifdef ENABLE_WRAPPING
 	if (hardwrap == 0)
 		UNSET(BREAK_LONG_LINES);
@@ -2485,6 +2500,7 @@ int main(int argc, char **argv)
 		interface_color_pair[ERROR_MESSAGE] = hilite_attribute;
 		interface_color_pair[KEY_COMBO] = hilite_attribute;
 		interface_color_pair[FUNCTION_TAG] = A_NORMAL;
+		interface_color_pair[EDITOR_CANVAS] = A_NORMAL;
 	}
 
 	/* Set up the terminal state. */
@@ -2571,11 +2587,14 @@ int main(int argc, char **argv)
 	set_escdelay(10);
 #endif
 
-	/* Standalone Config Mode (--config): run interactive config TUI and exit. */
-	if (lazy_config_only) {
+	/* Standalone Config Mode (--config) or Plugins & Themes Manager (--plugins). */
+	if (lazy_config_only || lazy_plugins_only) {
 		if (!isatty(STDIN_FILENO))
 			die(_("Standard input is not a terminal\n"));
-		do_lazy_config();
+		if (lazy_plugins_only)
+			do_lazy_plugins();
+		else
+			do_lazy_config();
 		restore_terminal();
 		exit(0);
 	}

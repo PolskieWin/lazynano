@@ -564,6 +564,21 @@ void do_end(void)
 		update_line(openfile->current, openfile->current_x);
 }
 
+/* Pad a blank line with spaces up to target_col when in free-cursor mode,
+ * without marking the buffer modified. */
+static void freecursor_pad_line(linestruct *line, size_t target_col)
+{
+	size_t curlen = strlen(line->data);
+
+	if (curlen >= target_col || !white_string(line->data))
+		return;
+
+	line->data = nrealloc(line->data, target_col + 1);
+	memset(line->data + curlen, ' ', target_col - curlen);
+	line->data[target_col] = '\0';
+	openfile->totsize += (target_col - curlen);
+}
+
 /* Move the cursor to the preceding line or chunk. */
 void do_up(void)
 {
@@ -575,6 +590,12 @@ void do_up(void)
 	/* If we can't move up one line or chunk, we're at top of file. */
 	if (go_back_chunks(1, &openfile->current, &leftedge) > 0)
 		return;
+
+#ifndef NANO_TINY
+	if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
+			!openfile->mark && currmenu == MMAIN && target_column > 0)
+		freecursor_pad_line(openfile->current, leftedge + target_column);
+#endif
 
 	set_proper_index_and_pww(&leftedge, target_column, FALSE);
 
@@ -597,8 +618,44 @@ void do_down(void)
 	get_edge_and_target(&leftedge, &target_column);
 
 	/* If we can't move down one line or chunk, we're at bottom of file. */
-	if (go_forward_chunks(1, &openfile->current, &leftedge) > 0)
+	if (go_forward_chunks(1, &openfile->current, &leftedge) > 0) {
+#ifndef NANO_TINY
+		/* Free-cursor mode: allow moving down even on an empty buffer without
+		 * having typed anything, and without marking the buffer modified. */
+		if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
+				!openfile->mark && currmenu == MMAIN) {
+			size_t want_col = leftedge + target_column;
+			linestruct *newline = make_new_node(openfile->filebot);
+
+			newline->data = copy_of("");
+			splice_node(openfile->filebot, newline);
+			openfile->totsize++;
+			openfile->current = newline;
+			openfile->current_x = 0;
+
+			if (want_col > 0) {
+				freecursor_pad_line(newline, want_col);
+				openfile->current_x = want_col;
+			}
+
+			if (openfile->cursor_row >= editwinrows - 1 && !ISSET(JUMPY_SCROLLING))
+				edit_scroll(FORWARD);
+			else
+				edit_redraw(was_current, FLOWING);
+
+			openfile->placewewant = want_col;
+			refresh_needed = TRUE;
+			return;
+		}
+#endif
 		return;
+	}
+
+#ifndef NANO_TINY
+	if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
+			!openfile->mark && currmenu == MMAIN && target_column > 0)
+		freecursor_pad_line(openfile->current, leftedge + target_column);
+#endif
 
 	set_proper_index_and_pww(&leftedge, target_column, TRUE);
 
@@ -675,7 +732,23 @@ void do_right(void)
 					is_zerowidth(openfile->current->data + openfile->current_x))
 			openfile->current_x = step_right(openfile->current->data, openfile->current_x);
 #endif
-	} else if (openfile->current != openfile->filebot) {
+	} else
+#ifndef NANO_TINY
+	if (ISSET(LAZY_FREECURSOR) && !inhelp && !ISSET(VIEW_MODE) &&
+			!openfile->mark && currmenu == MMAIN) {
+		/* Free-cursor mode: step freely into virtual space past EOL without
+		 * requiring typing first or marking the buffer modified. */
+		size_t len = strlen(openfile->current->data);
+		openfile->current->data = nrealloc(openfile->current->data, len + 2);
+		openfile->current->data[len] = ' ';
+		openfile->current->data[len + 1] = '\0';
+		openfile->current_x = len + 1;
+		openfile->totsize++;
+		openfile->placewewant = xplustabs();
+		update_line(openfile->current, openfile->current_x);
+	} else
+#endif
+	if (openfile->current != openfile->filebot) {
 		openfile->current = openfile->current->next;
 		openfile->current_x = 0;
 	}

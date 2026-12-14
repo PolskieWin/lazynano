@@ -1,6 +1,6 @@
 # lazynano
 
-A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup nag banners, on-demand lazy syntax loading, smart editing defaults, and a built-in interactive **Config Mode** to customize shortcuts, presets, toggles, and themes to fit you.
+A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup nag banners, on-demand lazy syntax loading, free-cursor editing, 12 full-canvas coding themes, a built-in **Plugins & Themes Manager (`^S`)**, and an interactive **Config Mode (`^Z`)**.
 
 ## Features
 
@@ -10,19 +10,26 @@ A faster, cleaner, lazier native C fork of GNU nano 9.3 — with zero startup na
   - Empty buffers load **0** syntax files; known file types (`.c`, `.py`, `.sh`, `.js`, `.json`, `.md`, `.rs`, `.go`, etc.) probe and parse only their single matching syntax file on demand.
   - Defers quoting regex compilation (`quotereg`) until justify is actually invoked.
   - Snappier `Esc` / `Alt` response (`escdelay = 10ms` vs `50ms`).
+- **Move freely before typing (`freecursor`):**
+  - Move `Up`, `Down`, `Left`, and `Right` freely across an empty buffer or past line ends even when you haven't typed a single character yet.
+  - Moving without typing never marks the buffer modified, so `^X` exits cleanly without save prompts.
 - **Classic Nano shortcuts by default — customizable on boot:**
-  - Keeps Classic Nano shortcuts (`^O`, `^X`, `^W`, `^K`, `^U`, `^S`, `M-U`, `M-E`, `^G`) out of the box.
-  - Loads `~/.config/lazynano/lazynanorc` automatically on every launch so custom presets and keybindings apply on boot.
+  - Keeps Classic Nano shortcuts (`^O`, `^X`, `^W`, `^K`, `^U`, `M-U`, `M-E`, `^G`) out of the box, with `^Z` for Config Mode and `^S` for Plugins & Themes.
+  - Loads `~/.config/lazynano/lazynanorc` automatically on every launch so custom presets, themes, and keybindings apply on boot.
 - **Lazier editing out of the box:**
-  - Sensible defaults enabled automatically: line numbers, auto-indent, softwrap, smart home, mouse support, quick-blank statusbar, 4-space tab width, and smart auto-closing pairs (`()`, `[]`, `{}`, `""`, `''`) with skip-over and paired backspace deletion.
+  - Enabled automatically: line numbers, free cursor movement, auto-indent, softwrap, smart home, mouse support, quick-blank statusbar, 4-space tab width, and smart auto-closing pairs (`()`, `[]`, `{}`, `""`, `''`) with skip-over and paired backspace deletion.
   - One-key **Duplicate Line** (`Alt+1` / `M-1`) with full undo support.
   - One-key **Save & Quit** (`Alt+4` / `M-4`) without prompts on named files.
-  - Optional **Fast WriteOut** (`set fastwrite`) to make `^O` save named files without filename prompts.
-- **Interactive Config Mode (`lazynano --config`, or `F2` / `Alt+2` inside the editor):**
-  - **Presets & Theme:** Switch shortcut profiles (**Classic Nano**, **Lazy Modern** `^S/^Q/^F/^Z/^X/^C/^V`, **Termux Compact**), color themes (**Default**, **Ocean**, **Forest**, **Amber**, **Mono**), and tab size (`2`/`4`/`8`).
-  - **Live Key Rebinder:** Select any action and press any `Ctrl+key`, `Alt+key`, or `F1–F12` combo to rebind it immediately with automatic conflict safety (never leaves `Exit` unreachable).
-  - **Lazy Feature Toggles:** Toggle line numbers, auto-indent, softwrap, auto-close pairs, auto-save on exit, fast writeout, bottom help bar, mouse, minibar, and more.
-  - **Save & Apply:** Writes clean human-readable `~/.config/lazynano/lazynanorc` and applies changes live in the current session without restarting.
+  - One-key **Quick Save** (`Alt+5` / `M-5`) and optional **Fast WriteOut** (`set fastwrite`).
+- **Interactive Config Mode (`^Z`, `F2`, or `lazynano --config`):**
+  - Switch shortcut profiles (**Classic Nano**, **Lazy Modern**, **Termux Compact**), coding themes, and tab size (`2`/`4`/`8`).
+  - **Live Key Rebinder:** Select any action and press `Ctrl+key`, `Alt+key`, or `F1–F12` to rebind immediately with automatic conflict protection.
+  - Toggle all lazy & editor features live and save to `~/.config/lazynano/lazynanorc`.
+- **Plugins & Themes Manager (`^S` or `lazynano --plugins`):**
+  - **12 Full-Canvas Developer Coding Themes** (colors the entire editor canvas, gutter, title bar, status bar, selection, AND blends syntax highlighting seamlessly into the canvas background):
+    - `default`, `darkblue` (**Dark Blue / Midnight**), `tokyonight` (**Tokyo Night**), `dracula` (**Dracula**), `catppuccin` (**Catppuccin Mocha**), `nord` (**Nord**), `gruvbox` (**Gruvbox Dark**), `onedark` (**One Dark**), `monokai` (**Monokai Pro**), `solarized` (**Solarized Dark**), `githubdark` (**GitHub Dark**), `everforest` (**Everforest**).
+  - **Custom Themes:** Create themes right inside `^S` -> `2:Themes` (`a`) or drop `.theme` files into `~/.config/lazynano/themes/`.
+  - **Real Plugin Engine:** Ships with 6 built-in plugins ready to run or toggle ON/OFF (`Trim Whitespace`, `Auto Chmod +x`, `Format JSON`, `Sort Lines`, `Insert Timestamp`, `Git Quick Status`), plus create custom plugins right inside `^S` (`a`) or drop `.plugin` files into `~/.config/lazynano/plugins/` with optional custom shortcuts!
 
 ---
 
@@ -49,7 +56,6 @@ cd lazynano
 This builds `src/lazynano` with `-O3`, `-Wl,--as-needed`, and `-landroid-support`, strips the binary, and installs it globally to `$PREFIX/bin/lazynano` (`/data/data/com.termux/files/usr/bin/lazynano`) so you can run `lazynano` from **any directory** (not just `~`).
 
 #### Manual step-by-step build (Termux)
-If you prefer to run every step manually:
 ```bash
 # 1. Configure for Termux prefix and system /etc/nanorc syntax includes
 ./configure \
@@ -68,7 +74,7 @@ make -j"$(nproc)" -C src \
   LDFLAGS="-Wl,--as-needed" \
   LIBS="-landroid-support -lmagic -L$PREFIX/lib -Wl,-rpath=$PREFIX/lib -Wl,--enable-new-dtags -lncursesw"
 
-# 4. Strip debug symbols (optional, shrinks binary)
+# 4. Strip debug symbols (optional)
 strip src/lazynano
 
 # 5. Install globally to $PREFIX/bin/lazynano
@@ -80,7 +86,6 @@ install -m 755 src/lazynano "$PREFIX/bin/lazynano"
 ### 2. Linux (Debian / Ubuntu / Arch / Fedora)
 
 #### Install build dependencies
-
 - **Debian / Ubuntu:**
   ```bash
   sudo apt update
@@ -113,75 +118,78 @@ strip src/lazynano
 sudo install -m 755 src/lazynano /usr/local/bin/lazynano
 ```
 
-*(To install without root for your user only, pass `PREFIX_DIR="$HOME/.local" ./build.sh --install` and ensure `~/.local/bin` is in your `PATH`.)*
+*(For user-only install without root: `PREFIX_DIR="$HOME/.local" ./build.sh --install`.)*
 
 ---
 
-### 3. Verify Installation
+### 3. Verify & Uninstall
 
-Run from any directory outside `~`:
+Verify from any directory outside `~`:
 ```bash
 cd /
 command -v lazynano
 lazynano --version
 ```
 
-### 4. Uninstall
-
-- **Termux:**
-  ```bash
-  rm -f "$PREFIX/bin/lazynano"
-  ```
-- **Linux:**
-  ```bash
-  sudo rm -f /usr/local/bin/lazynano
-  ```
+Uninstall:
+```bash
+rm -f "$PREFIX/bin/lazynano"         # Termux
+sudo rm -f /usr/local/bin/lazynano   # Linux
+```
 
 ---
 
-## Quick Usage
+## Quick Usage & Shortcuts
 
 ```bash
-lazynano file.txt          # Edit file from any directory with classic keys + lazy defaults
-lazynano --config          # Open standalone interactive Config Mode
-lazynano --version         # Print version info
-lazynano --help            # Show CLI options
+lazynano file.txt          # Edit file from any directory
+lazynano --config          # Standalone Config Mode
+lazynano --plugins         # Standalone Plugins & Themes Manager
 ```
 
-Inside the editor:
-- `F2` or `Alt+2` — Open **Config Mode** live
+Default Classic shortcuts inside editor:
+- `^Z` (or `F2` / `Alt+2`) — **Config Mode** (profiles, key rebinder, toggles, themes)
+- `^S` — **Plugins & Themes Manager** (enable/run/create plugins & coding themes)
+- `^O` / `^X` — Classic Write Out / Exit
 - `Alt+1` — Duplicate current line (or marked lines)
 - `Alt+3` — Toggle comment
 - `Alt+4` — One-key Save & Quit
-- `^S` — Quick Save (no prompt)
-- `^O` / `^X` — Classic Write Out / Exit (customizable via Config Mode)
+- `Alt+5` — Quick Save (no prompt)
+- Arrow keys — Move freely even before typing (`freecursor`)
 
-Config file location:
-- `$XDG_CONFIG_HOME/lazynano/lazynanorc` (default: `~/.config/lazynano/lazynanorc`)
+### Writing Custom Plugins & Themes
+
+Drop `.plugin` files into `~/.config/lazynano/plugins/` (or create via `^S` -> `a`):
+```ini
+name=Uppercase Buffer
+description=Convert buffer text to uppercase
+type=filter
+enabled=1
+key=M-9
+exec=tr a-z A-Z
+```
+Supported plugin `type` values: `filter`, `insert`, `command`, `hook_save`, `rc`.
+
+Drop `.theme` files into `~/.config/lazynano/themes/` (or create via `^S` -> `2` -> `a`):
+```ini
+editorcolor=#EEF,#013
+titlecolor=bold,#FFF,#026
+numbercolor=#6AF,#013
+statuscolor=bold,#012,#5CF
+keycolor=bold,#5DF,#013
+functioncolor=#CDF,#013
+selectedcolor=#012,#6CF
+errorcolor=bold,#FFF,#B22
+```
 
 ---
 
 ## Testing & Benchmarks
 
 ```bash
-# Run full automated PTY test suite (uses installed lazynano or src/lazynano)
-python3 tests/test_lazynano.py
-
-# Test the globally installed binary specifically
 LAZYNANO_BIN="$(command -v lazynano)" python3 tests/test_lazynano.py
-
-# Benchmark cold startup latency vs stock nano
 LAZYNANO_BIN="$(command -v lazynano)" python3 tests/bench_startup.py
 ```
-
-Measured on Termux Android ARM64 (25 interleaved cold runs, pinned core, median wall time):
-
-| Scenario | Stock GNU nano 9.3 | `lazynano` | Speedup |
-|---|---:|---:|---:|
-| Empty buffer | 40.56 ms | **30.18 ms** | **1.34x** |
-| Plain text (`.txt`) | 39.17 ms | **31.73 ms** | **1.23x** |
-| C source (`.c`) | 47.97 ms | **41.78 ms** | **1.15x** |
-| Python (`.py`) | 43.55 ms | **37.92 ms** | **1.15x** |
 
 ## License
 

@@ -98,6 +98,7 @@ static const rcoption rcopts[] = {
 	{"autoclose", LAZY_AUTOCLOSE},
 	{"autoindent", AUTOINDENT},
 	{"fastwrite", LAZY_FASTWRITE},
+	{"freecursor", LAZY_FREECURSOR},
 	{"profile", 0},
 	{"theme", 0},
 	{"backup", MAKE_BACKUP},
@@ -142,6 +143,7 @@ static const rcoption rcopts[] = {
 	{"errorcolor", 0},
 	{"keycolor", 0},
 	{"functioncolor", 0},
+	{"editorcolor", 0},
 #endif
 	{NULL, 0}
 };
@@ -236,6 +238,8 @@ keystruct *strtosc(const char *input)
 		s->func = do_quicksave_exit;
 	else if (!strcmp(input, "lazyconfig") || !strcmp(input, "config"))
 		s->func = do_lazy_config;
+	else if (!strcmp(input, "lazyplugins") || !strcmp(input, "plugins"))
+		s->func = do_lazy_plugins;
 #ifndef NANO_TINY
 	else if (!strcmp(input, "duplicateline"))
 		s->func = do_duplicate_line;
@@ -1005,9 +1009,17 @@ short closest_index_color(short red, short green, short blue)
 	/* Translation table, from 14 intended gray levels to 24 available levels. */
 	static const short gray[] = { 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15, 18, 21, 23 };
 
-	if (COLORS != 256)
-		return THE_DEFAULT;
-	else if (red == green && green == blue && 0 < red && red < 0xF)
+	if (COLORS != 256) {
+		if (red < 4 && green < 4 && blue < 4)
+			return COLOR_BLACK;
+		if (red > 10 && green > 10 && blue > 10)
+			return COLOR_WHITE;
+		if (blue >= red && blue >= green)
+			return (green > 7) ? COLOR_CYAN : COLOR_BLUE;
+		if (red >= green && red >= blue)
+			return (green > 7) ? COLOR_YELLOW : (blue > 7 ? COLOR_MAGENTA : COLOR_RED);
+		return COLOR_GREEN;
+	} else if (red == green && green == blue && 0 < red && red < 0xF)
 		return 232 + gray[red - 1];
 	else
 		return (36 * level[red] + 6 * level[green] + level[blue] + 16);
@@ -1626,6 +1638,8 @@ void parse_rcfile(FILE *rcstream, bool just_syntax, bool intros_only)
 			set_interface_color(KEY_COMBO, argument);
 		else if (strcmp(option, "functioncolor") == 0)
 			set_interface_color(FUNCTION_TAG, argument);
+		else if (strcmp(option, "editorcolor") == 0)
+			set_interface_color(EDITOR_CANVAS, argument);
 		else
 #endif
 #ifdef ENABLE_OPERATINGDIR
