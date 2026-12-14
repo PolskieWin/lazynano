@@ -512,8 +512,7 @@ void print_opt(const char *shortflag, const char *longflag, const char *descript
 /* Explain how to properly use lazynano and its command-line options. */
 void usage(void)
 {
-	printf(_("Usage: lazynano [OPTIONS] [[+LINE[,COLUMN]] FILE]...\n"));
-	printf(_("Short alias: lzn\n\n"));
+	printf(_("Usage: lazynano [OPTIONS] [[+LINE[,COLUMN]] FILE]...\n\n"));
 	print_opt("", "--config", N_("Open interactive Config Mode and exit"));
 #ifndef NANO_TINY
 	/* TRANSLATORS: The next two strings are part of the --help output.

@@ -25,7 +25,7 @@ def strip_ansi(s: str) -> str:
 
 
 class PtySession:
-    def __init__(self, args, env=None, rows=24, cols=80):
+    def __init__(self, args, env=None, rows=24, cols=80, cwd=None):
         self.master, slave = pty.openpty()
         winsize = struct.pack("HHHH", rows, cols, 0, 0)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, winsize)
@@ -39,6 +39,7 @@ class PtySession:
             stdout=slave,
             stderr=slave,
             env=full_env,
+            cwd=cwd,
             close_fds=True,
         )
         os.close(slave)
@@ -100,8 +101,8 @@ def test_cli_branding_and_help():
     assert "GNU nano 9.3" in v.stdout, f"Missing upstream credit: {v.stdout}"
 
     h = subprocess.run([BIN, "--help"], capture_output=True, text=True, check=True)
-    assert "lazynano" in h.stdout
-    assert "lzn" in h.stdout
+    assert "Usage: lazynano" in h.stdout
+    assert "lzn" not in h.stdout, f"Unexpected lzn reference in --help: {h.stdout}"
     assert "--config" in h.stdout
 
 
@@ -509,6 +510,32 @@ def test_unset_autoclose_and_bracketed_paste():
             assert f.read() == "(\n"
 
 
+def test_open_outside_home_directory():
+    with tempfile.TemporaryDirectory() as td:
+        env, _, xdg = make_clean_env(td)
+        workdir = os.path.join(td, "outside", "nested")
+        os.makedirs(workdir, exist_ok=True)
+
+        # Open relative file from nested dir outside $HOME
+        sess = PtySession(["outside.txt"], env=env, cwd=workdir)
+        sess.read_some(0.35)
+        sess.send(b"from outside home", wait=0.1)
+        sess.send(b"\x1b4", wait=0.05)  # M-4 save & quit
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        with open(os.path.join(workdir, "outside.txt")) as f:
+            assert f.read() == "from outside home\n"
+
+        # Open --config from '/' (or workdir) and verify config saves to XDG/HOME, not CWD
+        sess = PtySession(["--config"], env=env, cwd="/")
+        sess.read_some(0.35)
+        sess.send(b"s", wait=0.2)
+        sess.send(b"q", wait=0.05)
+        rc, _ = sess.wait_exit()
+        assert rc == 0
+        assert os.path.exists(os.path.join(xdg, "lazynano", "lazynanorc"))
+
+
 TESTS = [
     test_cli_branding_and_help,
     test_no_welcome_banner,
@@ -523,6 +550,7 @@ TESTS = [
     test_f2_live_config_and_theme_cycling,
     test_termux_compact_profile_on_boot,
     test_unset_autoclose_and_bracketed_paste,
+    test_open_outside_home_directory,
 ]
 
 

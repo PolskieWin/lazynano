@@ -48,6 +48,6 @@ lazynano_LDADD = $(top_builddir)/lib/libgnu.a @LIBINTL@ \
 		$(GETRANDOM_LIB) $(CLOCK_TIME_LIB) $(LIBTHREAD)
 
 install-exec-hook:
-	cd $(DESTDIR)$(bindir) && rm -f lzn && $(LN_S) lazynano lzn
+	@:
 uninstall-hook:
-	cd $(DESTDIR)$(bindir) && rm -f lzn
+	@:

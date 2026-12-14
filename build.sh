@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREFIX_DIR="${PREFIX_DIR:-$HOME/.local}"
-SYSCONF_DIR="${SYSCONF_DIR:-${PREFIX:-/usr}/etc}"
+# Default install prefix: $PREFIX on Termux (/data/data/com.termux/files/usr),
+# or /usr/local on standard Linux, so `lazynano` is globally on PATH from any directory.
+PREFIX_DIR="${PREFIX_DIR:-${PREFIX:-/usr/local}}"
+SYSCONF_DIR="${SYSCONF_DIR:-${PREFIX:-/etc}}"
+if [ "$SYSCONF_DIR" != "/etc" ] && [ -d "$SYSCONF_DIR/etc" ]; then
+    SYSCONF_DIR="$SYSCONF_DIR/etc"
+fi
 
 if [ ! -f Makefile ]; then
     ./configure \
@@ -33,6 +38,7 @@ if command -v strip >/dev/null 2>&1; then
 fi
 
 if [ "${1:-}" = "--install" ]; then
-    make -C src install
-    echo "Installed: $PREFIX_DIR/bin/lazynano and $PREFIX_DIR/bin/lzn"
+    mkdir -p "$PREFIX_DIR/bin"
+    install -m 755 src/lazynano "$PREFIX_DIR/bin/lazynano"
+    echo "Installed: $PREFIX_DIR/bin/lazynano"
 fi

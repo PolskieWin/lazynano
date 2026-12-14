@@ -2644,9 +2644,9 @@ revision.h: FORCE
 FORCE:
 
 install-exec-hook:
-	cd $(DESTDIR)$(bindir) && rm -f lzn && $(LN_S) lazynano lzn
+	@:
 uninstall-hook:
-	cd $(DESTDIR)$(bindir) && rm -f lzn
+	@:
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.
